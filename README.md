@@ -52,6 +52,7 @@ after ZHA reports something new.
 
 **Still an update after updating?** Some makers, such as Philips Hue, update in steps: the newest firmware can only be
 installed on top of the one before it. The card then says "step 1 of 2", and "Next step" once the first one is done.
+Tap the device for a small timeline: the version before, the one it runs now, and the ones that still follow.
 
 **Release notes** are linked when they are known: from ZHA or the community list, or else the page of the maker (IKEA
 and Philips Hue). Hue numbers its versions differently there, so the card tells which code to look for on that page.

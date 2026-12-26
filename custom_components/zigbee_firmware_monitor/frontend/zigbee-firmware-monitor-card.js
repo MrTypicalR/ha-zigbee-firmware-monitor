@@ -12,7 +12,7 @@
  *   show_history: true       (optional) the last updates
  */
 
-const VERSION = '0.2.0';
+const VERSION = '0.2.1';
 const DOMAIN = 'zigbee_firmware_monitor';
 const POLL_SECONDS = 60;
 const POLL_BUSY_SECONDS = 15;
@@ -48,8 +48,16 @@ const STRINGS = {
     a_gave_up: 'It did not work three nights in a row, so it is no longer tried. Install it by hand.',
     a_too_long: 'This takes longer than the time for automatic updates. Install it by hand.',
     a_battery_low: 'ZHA has new firmware ready.',
-    follows: 'Updated on {date}. The maker updates this type in steps, and this is the next one.',
-    later: 'After this one, {versions} follows. The maker updates this type in steps.',
+    tl_label: 'The steps of this update',
+    tl_before: 'Before',
+    tl_now: 'Now',
+    tl_tonight: 'Tonight',
+    tl_round: 'At {from}',
+    tl_soon: 'Soon',
+    tl_busy: 'Busy',
+    tl_this: 'This update',
+    tl_next: 'Next',
+    tl_then: 'After that',
     next_step: 'Next step',
     step_of: 'step 1 of {n}',
     notes_link: 'Release notes',
@@ -156,8 +164,16 @@ const STRINGS = {
     a_gave_up: 'Het lukte drie nachten achter elkaar niet, dus het wordt niet meer geprobeerd. Installeer hem met de hand.',
     a_too_long: 'Dit duurt langer dan de tijd voor automatisch bijwerken. Installeer hem met de hand.',
     a_battery_low: 'ZHA heeft nieuwe firmware klaarstaan.',
-    follows: 'Bijgewerkt op {date}. De maker werkt dit type in stappen bij, en dit is de volgende.',
-    later: 'Hierna volgt nog {versions}. De maker werkt dit type in stappen bij.',
+    tl_label: 'De stappen van deze update',
+    tl_before: 'Eerst',
+    tl_now: 'Nu',
+    tl_tonight: 'Vannacht',
+    tl_round: 'Om {from}',
+    tl_soon: 'Straks',
+    tl_busy: 'Bezig',
+    tl_this: 'Deze update',
+    tl_next: 'Volgende',
+    tl_then: 'Daarna',
     next_step: 'Volgende stap',
     step_of: 'stap 1 van {n}',
     notes_link: 'Release notes',
@@ -262,6 +278,7 @@ function fill(text, values) {
 
 const ICONS = {
   refresh: 'M17.65,6.35C16.2,4.9 14.21,4 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20C15.73,20 18.84,17.45 19.73,14H17.65C16.83,16.33 14.61,18 12,18A6,6 0 0,1 6,12A6,6 0 0,1 12,6C13.66,6 15.14,6.69 16.22,7.78L13,11H20V4L17.65,6.35Z',
+  check: 'M21,7L9,19L3.5,13.5L4.91,12.09L9,16.17L19.59,5.59L21,7Z',
   lock: 'M12,17A2,2 0 0,0 14,15C14,13.89 13.1,13 12,13A2,2 0 0,0 10,15A2,2 0 0,0 12,17M18,8A2,2 0 0,1 20,10V20A2,2 0 0,1 18,22H6A2,2 0 0,1 4,20V10C4,8.89 4.9,8 6,8H7V6A5,5 0 0,1 12,1A5,5 0 0,1 17,6V8H18M12,3A3,3 0 0,0 9,6V8H15V6A3,3 0 0,0 12,3Z',
 };
 
@@ -316,6 +333,16 @@ const CSS = `
   .detail dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; column-gap: 12px; row-gap: 2px; font-size: 13px; }
   .detail dt { color: var(--secondary-text-color); }
   .detail dd { margin: 0; overflow-wrap: anywhere; }
+  .steps { list-style: none; display: flex; margin: 4px 0; padding: 0; max-width: 420px; }
+  .steps li { flex: 1; min-width: 0; position: relative; text-align: center; font-size: 13px; line-height: 1.4; color: var(--secondary-text-color); }
+  .steps li:not(:last-child)::after { content: ''; position: absolute; top: 8px; left: 50%; width: 100%; height: 2px; background: var(--disabled-text-color, #9e9e9e); }
+  .steps li.done:not(:last-child)::after { background: var(--primary-color); }
+  .steps i { position: relative; z-index: 1; display: grid; place-items: center; width: 18px; height: 18px; box-sizing: border-box; margin: 0 auto 6px;
+    border-radius: 50%; border: 2px solid var(--disabled-text-color, #9e9e9e); background: var(--card-background-color, #fff); }
+  .steps .done i, .steps .now i { background: var(--primary-color); border-color: var(--primary-color); color: var(--text-primary-color, #fff); }
+  .steps b { display: block; font-weight: 400; color: var(--primary-text-color); }
+  .steps .now b { font-weight: 500; }
+  .steps span { display: block; font-size: 12px; overflow-wrap: anywhere; }
   .detail .actions { display: flex; flex-wrap: wrap; gap: 6px; }
   .empty { font-size: 14px; color: var(--secondary-text-color); padding: 6px 0; }
   .more { align-self: flex-start; margin-top: 4px; }
@@ -333,6 +360,7 @@ const CSS = `
   dialog::backdrop { background: rgba(0, 0, 0, 0.4); }
   dialog h3 { margin: 0 0 8px; font-size: 18px; font-weight: 500; overflow-wrap: anywhere; }
   dialog p { margin: 0 0 10px; font-size: 14px; line-height: 1.4; }
+  dialog .steps { margin: 12px 0 14px; }
   dialog .buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 `;
 
@@ -611,9 +639,25 @@ class ZigbeeFirmwareMonitorCard extends HTMLElement {
       ${open ? this._detail(d) : ''}</div>`;
   }
 
-  _steps(d) {
+  /* Makers such as Philips Hue update in steps: a small timeline of the versions, from the last one to the newest. */
+  _steps(d, next) {
     const t = this._t;
-    return [d.follows ? fill(t.follows, { date: this._date(d.follows) }) : '', d.later?.length ? fill(t.later, { versions: d.later.join(', ') }) : ''].filter(Boolean);
+    const later = d.later || [];
+    if (!d.follows && !later.length) return '';
+    const points = [d.follows && d.previous ? ['done', t.tl_before, d.previous] : null, ['now', t.tl_now, d.installed],
+      ['', next || this._when(d), d.target], ...later.map((version) => ['', t.tl_then, version])].filter(Boolean);
+    return `<ol class="steps" aria-label="${esc(t.tl_label)}">${points.map(([kind, when, version]) => `<li class="${kind}" ${kind === 'now' ? 'aria-current="step"' : ''}>
+      <i>${kind === 'done' ? icon(ICONS.check, 12) : ''}</i><b>${esc(when)}</b><span>${esc(version ?? '?')}</span></li>`).join('')}</ol>`;
+  }
+
+  _when(d) {
+    const t = this._t;
+    const plan = this._data.automatic;
+    if (d.status === 'installing') return t.tl_busy;
+    if (d.automatic !== 'planned' || !plan?.enabled) return t.tl_next;
+    if (plan.open) return t.tl_soon;
+    const hour = Number(plan.from.slice(0, 2));
+    return hour >= 21 || hour < 6 ? t.tl_tonight : fill(t.tl_round, { from: plan.from });
   }
 
   _notes(d) {
@@ -626,13 +670,13 @@ class ZigbeeFirmwareMonitorCard extends HTMLElement {
   _detail(d) {
     const t = this._t;
     const why = d.status === 'offline' ? [t.w_offline, t[`w_${d.reason}`]] : [t[`a_${d.automatic}`] || t[`w_${d.reason}`] || t[`w_${d.status}`]];
-    why.unshift(...this._steps(d));
     if (d.problem === 'battery_low') why.push(fill(t.w_battery_low, { battery: Math.round(d.battery), min: this._data.min_battery }));
     if (d.status === 'up_to_date' && d.community) why.push(fill(t.w_community, { version: d.community }));
-    const facts = [[t.d_version, d.installed], [t.d_target, d.status === 'up_to_date' ? null : d.target], [t.d_notes, d.notes?.text], [t.d_model, [d.maker, d.model].filter(Boolean).join(' ')],
+    const steps = this._steps(d);
+    const facts = [[t.d_version, steps ? null : d.installed], [t.d_target, steps || d.status === 'up_to_date' ? null : d.target], [t.d_notes, d.notes?.text], [t.d_model, [d.maker, d.model].filter(Boolean).join(' ')],
       [t.d_battery, d.battery === null ? null : `${Math.round(d.battery)}%`], [t.d_room, d.area]];
     const canBlock = this._isAdmin && d.reason !== 'bricks' && d.reason !== 'safety' && d.status !== 'installing';
-    return `<div class="detail">${why.filter(Boolean).map((text) => `<p>${esc(text)}</p>`).join('')}${this._notes(d)}
+    return `<div class="detail">${steps}${why.filter(Boolean).map((text) => `<p>${esc(text)}</p>`).join('')}${this._notes(d)}
       <dl>${facts.filter(([, value]) => value).map(([label, value]) => `<dt>${esc(label)}</dt><dd>${esc(value)}</dd>`).join('')}</dl>
       <div class="actions"><button class="btn" data-device="${esc(d.device_id)}">${esc(t.open_device)}</button>
       ${canBlock ? `<button class="btn" data-block="${esc(d.device_id)}" data-to="${!d.blocked_by_user}">${esc(d.blocked_by_user ? t.unblock : t.block)}</button>` : ''}</div></div>`;
@@ -668,8 +712,9 @@ class ZigbeeFirmwareMonitorCard extends HTMLElement {
     const dialog = this._el.dialog;
     this._dialogDevice = d;
     dialog.querySelector('h3').textContent = fill(t.dlg_title, { name: d.name });
-    dialog.querySelector('.text').innerHTML = [fill(t.dlg_versions, { from: d.installed ?? '?', to: d.target ?? '?' }), ...this._steps(d), d.mains === true ? t.dlg_mains : t.dlg_battery, t.dlg_risk]
-      .map((text) => `<p>${esc(text)}</p>`).join('') + this._notes(d);
+    const steps = this._steps(d, t.tl_this);
+    const texts = [steps ? '' : fill(t.dlg_versions, { from: d.installed ?? '?', to: d.target ?? '?' }), d.mains === true ? t.dlg_mains : t.dlg_battery, t.dlg_risk];
+    dialog.querySelector('.text').innerHTML = steps + texts.filter(Boolean).map((text) => `<p>${esc(text)}</p>`).join('') + this._notes(d);
     const [cancel, install] = dialog.querySelectorAll('button');
     cancel.textContent = t.cancel;
     install.textContent = t.install;

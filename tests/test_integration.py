@@ -557,6 +557,7 @@ async def test_automatic_firmware(hass: HomeAssistant, zha: FakeZha, freezer) ->
     await install_all(hass, entry, zha, "lamp", NEW, NEWER)
     row = next(row for row in (await overview(hass))["devices"] if row["name"] == "lamp")
     assert row["follows"] and row["target"] == NEWER
+    assert (row["previous"], row["installed"]) == (OLD, NEW)
     await minute(hass, freezer)
     assert len(install) == 2
     await install_all(hass, entry, zha, "lamp", NEWER, NEWER)
@@ -673,7 +674,7 @@ async def test_steps_and_notes(hass: HomeAssistant, zha: FakeZha, aioclient_mock
     zha.add("lamp", latest=NEW)
     await setup(hass)
     row = (await overview(hass))["devices"][0]
-    assert row["later"] == [NEWER] and row["follows"] is None
+    assert row["later"] == [NEWER] and row["follows"] is None and row["previous"] is None
     assert row["notes"] == {"url": "https://example.org/20", "text": None, "find": None}
     # The card never shows an old version, also when the entity changed just now.
     zha.set("lamp", installed=NEW, latest=NEWER)

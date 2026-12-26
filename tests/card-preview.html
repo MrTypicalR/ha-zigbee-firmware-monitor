@@ -31,13 +31,13 @@
   const iso = (msAgo) => new Date(Date.now() - msAgo).toISOString();
   const row = (id, name, status, o = {}) => ({ device_id: id, entity_id: `update.${id}`, name, area: 'Studeerkamer', maker: 'Maker', model: 'LAMP-1',
     mains: true, battery: null, status, reason: null, installed: '0x00000010', target: null, community: null, can_install: status === 'update_available',
-    problem: null, blocked_by_user: false, later: [], follows: null, notes: { url: null, text: null, find: null },
+    problem: null, blocked_by_user: false, later: [], follows: null, previous: null, notes: { url: null, text: null, find: null },
     automatic: null, ...o });
   const state = { lang: 'nl', step: 0, none: false, broken: false, admin: true, auto: 1 };
   let devices = [
     row('d1', 'Studeerkamer - Lamp', 'update_available', { target: '0x00000020', community: '0x00000020', later: ['0x00000028'], automatic: 'planned',
       notes: { url: 'https://example.org/notes/lamps', text: null, find: '100b-114' } }),
-    row('d14', 'Studeerkamer - Leeslamp', 'update_available', { installed: '0x00000020', target: '0x00000028', follows: iso(600000), automatic: 'planned',
+    row('d14', 'Studeerkamer - Leeslamp', 'update_available', { installed: '0x00000020', target: '0x00000028', follows: iso(600000), previous: '0x00000010', automatic: 'planned',
       notes: { url: 'https://example.org/notes', text: 'Version: 40.0', find: null } }),
     row('d2', 'Logeerkamer - Draaiknop', 'update_available', { target: '0x00000021', mains: false, battery: 80, model: 'REMOTE', area: 'Logeerkamer', automatic: 'sleeps',
       notes: { url: 'javascript:alert(1)', text: '<b>x</b>', find: null } }),

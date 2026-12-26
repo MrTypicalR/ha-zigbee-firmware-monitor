@@ -75,6 +75,7 @@ def device_row(coordinator: FirmwareCoordinator, device: Device, verdict: Verdic
         # The versions that can only be installed after this one, and the update this one follows on.
         "later": [version_text(version) for version in later],
         "follows": dt_util.utc_from_timestamp(float(step["ended"])).isoformat() if step else None,
+        "previous": version_text(step.get("from_version")) if step else None,
         "notes": {"url": notes.url, "text": notes.text, "find": notes.find},
         "automatic": watch.automatic.device_state(device.device_id) if watch and watch.automatic else None,
     }
