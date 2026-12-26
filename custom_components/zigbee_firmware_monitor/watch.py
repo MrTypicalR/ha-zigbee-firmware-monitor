@@ -3,7 +3,8 @@
 - New firmware: the event zigbee_firmware_monitor_update_available and, when chosen, one push per version. What is
   already there when you add the integration gives no push.
 - Running updates, started here or in Home Assistant itself: how far, how long still, and how it ended. That gives
-  the event zigbee_firmware_monitor_installed or _failed and, when chosen, a push.
+  the event zigbee_firmware_monitor_installed or _failed and, when chosen, a push. What the schedule installs gives one
+  message for the whole night instead.
 - Blocked devices: when ZHA offers them firmware anyway, that version is skipped in Home Assistant, so "Update all"
   leaves them alone. When you unblock the device, the skip is taken away again.
 """
@@ -12,15 +13,18 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import asdict
+from datetime import datetime
 import logging
 from typing import Any
 
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util, slugify
 
+from .automatic import Automatic
 from .const import (
     CONF_HIDE_BLOCKED,
     CONF_NOTIFICATIONS,
@@ -49,6 +53,7 @@ from .models import (
     follow,
     install_from_dict,
     install_to_dict,
+    later_versions,
     new_message,
     result_message,
     version_text,
@@ -57,6 +62,10 @@ from .models import (
 _LOGGER = logging.getLogger(__name__)
 
 STORAGE_VERSION = 1
+# After an update every device is asked again, so a next version shows up right away.
+CHECK_AFTER_SECONDS = 30
+# New firmware this soon after an update is the next step of the same update.
+FOLLOW_UP_SECONDS = 24 * 3600
 
 
 def watch_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
@@ -115,7 +124,9 @@ class Watch:
         self.hidden: dict[str, int] = {}
         self.installs: dict[str, Install] = {}
         self.history: list[dict[str, Any]] = []
+        self.automatic: Automatic | None = None
         self._resumed = False
+        self._cancel_check: CALLBACK_TYPE | None = None
 
     # ------------------------------------------------------------ setup and storage
 
@@ -131,12 +142,19 @@ class Watch:
             if (install := install_from_dict(item)) is not None:
                 self.installs[install.device_id] = install
         self._resumed = bool(self.installs)
-        stop = [self.coordinator.async_add_listener(self._async_updated)]
+        self.automatic = Automatic(self.hass, self, stored.get("automatic"))
+        stop = [self.coordinator.async_add_listener(self._async_updated), self._stop_check]
+        stop += self.automatic.async_start()
         self._async_updated()
         return stop
 
-    def _save(self) -> None:
+    def async_save(self) -> None:
+        """Write soon."""
         self._store.async_delay_save(self._to_store, 5)
+
+    async def async_save_now(self) -> None:
+        """Write now, right before something that can restart Home Assistant."""
+        await self._store.async_save(self._to_store())
 
     def _to_store(self) -> dict[str, Any]:
         return {
@@ -145,6 +163,7 @@ class Watch:
             "hidden": dict(self.hidden),
             "installs": [install_to_dict(install) for install in self.installs.values()],
             "history": self.history[-KEEP_HISTORY:],
+            "automatic": self.automatic.memory.to_dict() if self.automatic else {},
         }
 
     # ------------------------------------------------------------ watching
@@ -159,7 +178,7 @@ class Watch:
         changed = self._check_new(data) or changed
         changed = self._check_blocked(data) or changed
         if changed:
-            self._save()
+            self.async_save()
 
     def _check_installs(self, data: FirmwareData, now: float) -> bool:
         changed = False
@@ -211,8 +230,38 @@ class Watch:
                 "seconds": round(result.ended - result.started),
             },
         )
-        if self.push_result and self.device_ids:
-            self._send({**result_message(result), "data": self._push_data(f"{DOMAIN}_result_{result.device_id}")})
+        if result.auto and self.automatic is not None:
+            self.automatic.async_zigbee_ended(result)
+        elif self.push_result and self.device_ids:
+            device = self.coordinator.data.devices.get(result.device_id)
+            later: tuple[int, ...] = ()
+            if device is not None and result.ok:
+                later = later_versions(device, result.from_version, result.to_version, self.coordinator.index)
+            self.async_send(result_message(result, later), f"result_{result.device_id}")
+        if result.ok:
+            self._stop_check()
+            self._cancel_check = async_call_later(self.hass, CHECK_AFTER_SECONDS, self._async_check_again)
+
+    @callback
+    def _stop_check(self) -> None:
+        if self._cancel_check is not None:
+            self._cancel_check()
+            self._cancel_check = None
+
+    async def _async_check_again(self, _now: datetime) -> None:
+        """Ask for the next version, unless another update runs: that needs the network for itself."""
+        self._cancel_check = None
+        if not self.installs:
+            await self.coordinator.async_check(read_list=False)
+
+    def follow_up(self, device: Device) -> dict[str, Any] | None:
+        """The update that just brought this device to the version it runs, if there was one."""
+        now = dt_util.utcnow().timestamp()
+        for item in reversed(self.history):
+            if item.get("device_id") == device.device_id:
+                recent = now - float(item.get("ended") or 0) < FOLLOW_UP_SECONDS
+                return item if item.get("ok") and recent and item.get("to_version") == device.installed else None
+        return None
 
     def _check_new(self, data: FirmwareData) -> bool:
         changed = False
@@ -225,7 +274,9 @@ class Watch:
             self.told[device_id] = verdict.target
             changed = True
             # A blocked device gives no message; it is remembered, so unblocking it later gives none either.
-            if self.baseline and verdict.status == UPDATE_AVAILABLE:
+            # Nor does the next step of an update that just ended: the message about that said so.
+            step = self.follow_up(data.devices[device_id]) is not None
+            if self.baseline and verdict.status == UPDATE_AVAILABLE and not step:
                 found.append((data.devices[device_id], verdict))
         if not self.baseline:
             self.baseline = True
@@ -242,7 +293,8 @@ class Watch:
                 },
             )
         if found and self.push_new and self.device_ids:
-            self._send({**new_message(found), "data": self._push_data(f"{DOMAIN}_new")})
+            # Automatic updates ask every device again, so this can be found in the middle of the night.
+            self.async_send(new_message(found), "new", silent=self.automatic is not None and self.automatic.is_open())
         return changed
 
     def _check_blocked(self, data: FirmwareData) -> bool:
@@ -273,7 +325,7 @@ class Watch:
 
     # ------------------------------------------------------------ installing
 
-    async def async_install(self, device_id: str) -> None:
+    async def async_install(self, device_id: str, auto: bool = False) -> None:
         """Start an update, after a last look at whether it is wise."""
         self.coordinator.async_rebuild()
         data = self.coordinator.data
@@ -301,8 +353,8 @@ class Watch:
                 translation_key="battery_low",
                 translation_placeholders={**names, "battery": str(round(device.battery or 0))},
             )
-        self.installs[device_id] = begin(device, dt_util.utcnow().timestamp())
-        self._save()
+        self.installs[device_id] = begin(device, dt_util.utcnow().timestamp(), auto)
+        self.async_save()
         # Not waited for, and not tied to this integration: a reload must never stop an update halfway.
         # How it ends is read from the update entity.
         await self.hass.services.async_call("update", "install", {"entity_id": device.entity_id}, blocking=False)
@@ -317,8 +369,15 @@ class Watch:
             data["clickAction"] = self.open_path
         return data
 
-    def _send(self, message: dict[str, Any]) -> None:
-        self.entry.async_create_task(self.hass, self._async_send(message), f"{DOMAIN}_push")
+    def async_send(self, message: dict[str, str], tag: str, silent: bool = False) -> None:
+        """Send a message to the chosen phones."""
+        data = self._push_data(f"{DOMAIN}_{tag}")
+        if silent:
+            # No sound and no lit screen: it is there when you wake up.
+            data["push"] = {"interruption-level": "passive"}
+            data["importance"] = "low"
+            data["channel"] = "Zigbee Firmware Monitor"
+        self.entry.async_create_task(self.hass, self._async_send({**message, "data": data}), f"{DOMAIN}_push")
 
     async def _async_send(self, message: dict[str, Any]) -> None:
         for service in notify_services(self.hass, self.device_ids):

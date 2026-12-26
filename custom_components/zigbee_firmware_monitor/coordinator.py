@@ -56,6 +56,7 @@ class FirmwareData:
     devices: dict[str, Device] = field(default_factory=dict)
     verdicts: dict[str, Verdict] = field(default_factory=dict)
     details_read: bool = True
+    built: float = 0
 
     @property
     def counts(self) -> Counts:
@@ -124,6 +125,14 @@ class FirmwareCoordinator(DataUpdateCoordinator[FirmwareData]):
         self.async_set_updated_data(data)
 
     @callback
+    def async_ensure_fresh(self) -> None:
+        """Look again when an update entity changed after the last look, so the card never shows old versions."""
+        built = self.data.built if self.data else 0
+        states = (self.hass.states.get(entity_id) for entity_id in self._tracked)
+        if any(state is not None and state.last_updated.timestamp() > built for state in states):
+            self.async_rebuild()
+
+    @callback
     def build(self) -> FirmwareData:
         """Every update entity of ZHA, with the status."""
         entries = [
@@ -134,7 +143,7 @@ class FirmwareCoordinator(DataUpdateCoordinator[FirmwareData]):
         if not entries:
             raise UpdateFailed(translation_domain=DOMAIN, translation_key="zha_not_ready")
         details = read_details(self.hass)
-        data = FirmwareData(details_read=bool(details))
+        data = FirmwareData(details_read=bool(details), built=dt_util.utcnow().timestamp())
         entities = er.async_get(self.hass)
         for entry in entries:
             for entity in er.async_entries_for_config_entry(entities, entry.entry_id):
@@ -158,7 +167,7 @@ class FirmwareCoordinator(DataUpdateCoordinator[FirmwareData]):
         detail = details.get(str(ieee), Details())
         attributes = state.attributes
         latest = parse_version(attributes.get("latest_version"))
-        battery, safety = self._siblings(info.id)
+        battery, safety, light = self._siblings(info.id)
         area = ar.async_get(self.hass).async_get_area(info.area_id) if info.area_id else None
         return Device(
             device_id=info.id,
@@ -179,20 +188,25 @@ class FirmwareCoordinator(DataUpdateCoordinator[FirmwareData]):
             query=detail.query,
             safety=safety,
             blocked_by_user=info.id in self.blocked,
+            light=light,
+            release_url=attributes.get("release_url"),
+            release_summary=attributes.get("release_summary"),
         )
 
-    def _siblings(self, device_id: str) -> tuple[float | None, bool]:
-        """The battery level, and whether this is a smoke, gas or CO detector."""
+    def _siblings(self, device_id: str) -> tuple[float | None, bool, bool]:
+        """The battery level, whether this is a smoke, gas or CO detector, and whether it is a light."""
         battery: float | None = None
-        safety = False
+        safety = light = False
         for entity in er.async_entries_for_device(er.async_get(self.hass), device_id, include_disabled_entities=True):
             device_class = _device_class(entity)
             if entity.domain == "binary_sensor" and device_class in SAFETY_CLASSES:
                 safety = True
+            elif entity.domain == "light":
+                light = True
             elif entity.domain == "sensor" and device_class == "battery" and battery is None:
                 state = self.hass.states.get(entity.entity_id)
                 battery = number(state.state) if state else None
-        return battery, safety
+        return battery, safety, light
 
     # ------------------------------------------------------------ following the update entities
 
@@ -260,9 +274,10 @@ class FirmwareCoordinator(DataUpdateCoordinator[FirmwareData]):
 
     # ------------------------------------------------------------ actions
 
-    async def async_check(self) -> None:
+    async def async_check(self, read_list: bool = True) -> None:
         """Ask every device for its firmware now. ZHA does this for the whole network when one entity is updated."""
-        self.async_read_list(force=True)
+        if read_list:
+            self.async_read_list(force=True)
         if self.data and self.data.devices:
             entity_id = next(
                 (item.entity_id for item in self.data.devices.values() if item.available),

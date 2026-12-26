@@ -14,10 +14,26 @@ from homeassistant.helpers.selector import (
     DeviceSelector,
     DeviceSelectorConfig,
     EntityFilterSelectorConfig,
+    EntitySelector,
+    EntitySelectorConfig,
+    NumberSelector,
+    NumberSelectorConfig,
+    NumberSelectorMode,
     TextSelector,
+    TimeSelector,
 )
 
+from .automatic import not_selectable, plan_from_options
 from .const import (
+    CONF_AUTO_BACKUP,
+    CONF_AUTO_BATTERY,
+    CONF_AUTO_ENABLED,
+    CONF_AUTO_FROM,
+    CONF_AUTO_RESTART,
+    CONF_AUTO_SOFTWARE,
+    CONF_AUTO_UNTIL,
+    CONF_AUTO_WAIT_DAYS,
+    CONF_AUTOMATIC,
     CONF_BLOCKED,
     CONF_COMMUNITY_LIST,
     CONF_HIDE_BLOCKED,
@@ -36,6 +52,7 @@ from .watch import notification_options
 def clean_options(user_input: dict[str, Any]) -> dict[str, Any]:
     """The options the way they are kept."""
     notify = notification_options(user_input)
+    plan = plan_from_options(user_input)
     return {
         CONF_BLOCKED: list(user_input.get(CONF_BLOCKED) or []),
         CONF_PROTECT_SAFETY: bool(user_input.get(CONF_PROTECT_SAFETY, True)),
@@ -46,6 +63,16 @@ def clean_options(user_input: dict[str, Any]) -> dict[str, Any]:
             CONF_NOTIFY_NEW: bool(notify.get(CONF_NOTIFY_NEW, True)),
             CONF_NOTIFY_RESULT: bool(notify.get(CONF_NOTIFY_RESULT, True)),
             CONF_NOTIFY_PATH: str(notify.get(CONF_NOTIFY_PATH) or "").strip(),
+        },
+        CONF_AUTOMATIC: {
+            CONF_AUTO_ENABLED: plan.enabled,
+            CONF_AUTO_FROM: plan.start.isoformat(),
+            CONF_AUTO_UNTIL: plan.end.isoformat(),
+            CONF_AUTO_BATTERY: plan.battery,
+            CONF_AUTO_SOFTWARE: list(plan.software),
+            CONF_AUTO_WAIT_DAYS: plan.wait_days,
+            CONF_AUTO_RESTART: plan.restart,
+            CONF_AUTO_BACKUP: plan.backup,
         },
     }
 
@@ -71,14 +98,20 @@ class FirmwareMonitorConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class FirmwareMonitorOptionsFlow(OptionsFlowWithReload):
-    """Blocked devices, the community list and the push messages."""
+    """Blocked devices, the community list, the push messages and the automatic updates."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """One form."""
+        errors: dict[str, str] = {}
+        options = clean_options(dict(self.config_entry.options) if user_input is None else user_input)
+        automatic = options[CONF_AUTOMATIC]
         if user_input is not None:
-            return self.async_create_entry(data=clean_options(user_input))
-        options = clean_options(dict(self.config_entry.options))
+            if automatic[CONF_AUTO_FROM] != automatic[CONF_AUTO_UNTIL]:
+                return self.async_create_entry(data=options)
+            errors["base"] = "same_time"
         notify = options[CONF_NOTIFICATIONS]
+        excluded = not_selectable(self.hass)
+        software = [item for item in automatic[CONF_AUTO_SOFTWARE] if item not in excluded]
         schema = vol.Schema(
             {
                 vol.Optional(CONF_BLOCKED, default=options[CONF_BLOCKED]): DeviceSelector(
@@ -104,6 +137,25 @@ class FirmwareMonitorOptionsFlow(OptionsFlowWithReload):
                     ),
                     {"collapsed": False},
                 ),
+                vol.Required(CONF_AUTOMATIC): section(
+                    vol.Schema(
+                        {
+                            vol.Optional(CONF_AUTO_ENABLED, default=automatic[CONF_AUTO_ENABLED]): BooleanSelector(),
+                            vol.Optional(CONF_AUTO_FROM, default=automatic[CONF_AUTO_FROM]): TimeSelector(),
+                            vol.Optional(CONF_AUTO_UNTIL, default=automatic[CONF_AUTO_UNTIL]): TimeSelector(),
+                            vol.Optional(CONF_AUTO_BATTERY, default=automatic[CONF_AUTO_BATTERY]): BooleanSelector(),
+                            vol.Optional(CONF_AUTO_SOFTWARE, default=software): EntitySelector(
+                                EntitySelectorConfig(domain="update", multiple=True, exclude_entities=excluded)
+                            ),
+                            vol.Optional(CONF_AUTO_WAIT_DAYS, default=automatic[CONF_AUTO_WAIT_DAYS]): NumberSelector(
+                                NumberSelectorConfig(min=0, max=30, step=1, mode=NumberSelectorMode.BOX)
+                            ),
+                            vol.Optional(CONF_AUTO_RESTART, default=automatic[CONF_AUTO_RESTART]): BooleanSelector(),
+                            vol.Optional(CONF_AUTO_BACKUP, default=automatic[CONF_AUTO_BACKUP]): BooleanSelector(),
+                        }
+                    ),
+                    {"collapsed": False},
+                ),
             }
         )
-        return self.async_show_form(step_id="init", data_schema=schema)
+        return self.async_show_form(step_id="init", data_schema=schema, errors=errors)

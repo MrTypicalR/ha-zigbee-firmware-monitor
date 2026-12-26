@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Zigbee Firmware Monitor",
-        "description": "Shows the firmware of your ZHA devices, with the reason when there is nothing to update. There is nothing to fill in: it uses ZHA. Nothing is ever installed by itself."
+        "description": "Shows the firmware of your ZHA devices, with the reason when there is nothing to update. There is nothing to fill in: it uses ZHA. Nothing is installed by itself, unless you turn that on in the options."
       }
     },
     "abort": {
@@ -40,9 +40,33 @@
               "notify_devices": "Phones with the Home Assistant app. Leave empty for no messages.",
               "notify_path": "Opens when you tap the message, for example /lovelace/maintenance."
             }
+          },
+          "automatic": {
+            "name": "Automatic updates",
+            "data": {
+              "auto_enabled": "Install updates by itself",
+              "auto_from": "From",
+              "auto_until": "Until",
+              "auto_battery": "Also Zigbee devices on a battery",
+              "auto_software": "Also these other updates",
+              "auto_wait_days": "Days to wait with other updates",
+              "auto_restart": "Restart Home Assistant when an update needs it",
+              "auto_backup": "Make a backup first, where that is possible"
+            },
+            "data_description": {
+              "auto_enabled": "Zigbee devices on mains power get new firmware between these times, one at a time. Blocked and skipped updates are left alone.",
+              "auto_until": "No firmware update starts that is not expected to be ready by then.",
+              "auto_battery": "These devices sleep and often do not respond at night. Then it is tried again the next night, three nights at most.",
+              "auto_software": "Integrations, apps and other firmware. Think twice about Home Assistant itself: a new version can need changes from you.",
+              "auto_wait_days": "A broken version is often replaced within a few days. Counts from when this integration first sees the version.",
+              "auto_restart": "Only between these times, only after an update from this list, and only when the configuration has no errors."
+            }
           }
         }
       }
+    },
+    "error": {
+      "same_time": "Choose two different times."
     }
   },
   "entity": {

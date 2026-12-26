@@ -6,9 +6,18 @@ from typing import Any
 
 from homeassistant.core import HomeAssistant
 
-from .const import CONF_BLOCKED, CONF_NOTIFICATIONS, CONF_NOTIFY_DEVICES, CONF_NOTIFY_PATH
+from .const import (
+    CONF_AUTO_SOFTWARE,
+    CONF_AUTOMATIC,
+    CONF_BLOCKED,
+    CONF_NOTIFICATIONS,
+    CONF_NOTIFY_DEVICES,
+    CONF_NOTIFY_PATH,
+)
 from .coordinator import FirmwareConfigEntry
 from .models import version_text
+
+HISTORY_KEYS = ("ok", "reason", "from_version", "to_version", "started", "ended", "percentage", "auto")
 
 
 async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: FirmwareConfigEntry) -> dict[str, Any]:
@@ -22,6 +31,9 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: Firmwar
     notify[CONF_NOTIFY_DEVICES] = len(notify.get(CONF_NOTIFY_DEVICES) or [])
     notify[CONF_NOTIFY_PATH] = bool(notify.get(CONF_NOTIFY_PATH))
     options[CONF_NOTIFICATIONS] = notify
+    automatic = dict(options.get(CONF_AUTOMATIC) or {})
+    automatic[CONF_AUTO_SOFTWARE] = len(automatic.get(CONF_AUTO_SOFTWARE) or [])
+    options[CONF_AUTOMATIC] = automatic
     return {
         "options": options,
         "list": {**coordinator.as_dict(), "image_types": len(coordinator.index or {})},
@@ -43,8 +55,9 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: Firmwar
             }
             for key, device in data.devices.items()
         ],
+        "automatic": watch.automatic.diagnostics() if watch and watch.automatic else None,
         "history": [
-            {key: item.get(key) for key in ("ok", "reason", "from_version", "to_version", "started", "ended", "percentage")}
+            {key: item.get(key) for key in HISTORY_KEYS}
             for item in (watch.history if watch else [])
         ],
     }

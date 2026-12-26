@@ -3,7 +3,7 @@
  *
  * Comes with the Zigbee Firmware Monitor integration, which loads it on every dashboard: no resource has to be added.
  * It asks the integration for its overview (the zigbee_firmware_monitor.get_overview action) every minute while the
- * card is on screen, and every 15 seconds while an update runs.
+ * card is on screen, every 15 seconds while an update runs, and right after an update entity changed.
  *
  *   type: custom:zigbee-firmware-monitor-card
  *   title: Zigbee firmware   (optional; empty hides it)
@@ -12,10 +12,11 @@
  *   show_history: true       (optional) the last updates
  */
 
-const VERSION = '0.1.0';
+const VERSION = '0.2.0';
 const DOMAIN = 'zigbee_firmware_monitor';
 const POLL_SECONDS = 60;
 const POLL_BUSY_SECONDS = 15;
+const SOON_MS = 1000;
 
 const STRINGS = {
   en: {
@@ -41,6 +42,20 @@ const STRINGS = {
     w_safety: 'A safety device. An update can change how the alarm works, so it is never updated.',
     w_user: 'You chose to never update this device.',
     w_update_available: 'ZHA has new firmware ready. Nothing happens until you install it.',
+    a_planned: 'ZHA has new firmware ready. It is planned for the next automatic round, if there is time.',
+    a_sleeps: 'ZHA has new firmware ready. It is not installed by itself: this device has a battery and sleeps. Install it by hand.',
+    a_tried: 'It did not work in the last automatic round. It is tried again in the next one.',
+    a_gave_up: 'It did not work three nights in a row, so it is no longer tried. Install it by hand.',
+    a_too_long: 'This takes longer than the time for automatic updates. Install it by hand.',
+    a_battery_low: 'ZHA has new firmware ready.',
+    follows: 'Updated on {date}. The maker updates this type in steps, and this is the next one.',
+    later: 'After this one, {versions} follows. The maker updates this type in steps.',
+    next_step: 'Next step',
+    step_of: 'step 1 of {n}',
+    notes_link: 'Release notes',
+    notes_maker: 'Release notes of the maker',
+    notes_find: 'Look for {find} on that page.',
+    d_notes: 'Release',
     w_skipped: 'You skipped this version in Home Assistant. The next version shows up again.',
     w_up_to_date: 'The device runs the newest firmware ZHA knows.',
     w_other_list: 'The community list has newer firmware, but ZHA does not use that list for this brand.',
@@ -78,6 +93,21 @@ const STRINGS = {
     dlg_battery: 'Press a button on the device first, then Install right away. It can take one to two hours. Leave the battery in.',
     dlg_risk: 'Do not restart Home Assistant meanwhile. In rare cases an update breaks a device or changes how it works, and you cannot always go back.',
     cancel: 'Cancel',
+    auto: 'Automatic updates',
+    auto_off: 'Off. You can let updates install by themselves at night.',
+    auto_set: 'Set up',
+    auto_next: 'Next round: {day}, {from}–{until}.',
+    auto_open: 'Busy until {until}.',
+    auto_running: 'Now: {name}.',
+    auto_devices: 'Planned: {names}.',
+    auto_none: 'Nothing planned.',
+    auto_more: '{names} and {n} more',
+    auto_restart: 'Home Assistant still has to restart to finish an update.',
+    u_planned: 'planned',
+    u_waiting: 'from {date}',
+    u_tried: 'did not work, next try in the next round',
+    u_gave_up: 'did not work three times',
+    by_itself: 'automatic',
     history: 'Last updates',
     h_ok: '{to} installed in {time}',
     h_not_started: 'did not respond',
@@ -120,6 +150,20 @@ const STRINGS = {
     w_safety: 'Een veiligheidsapparaat. Een update kan veranderen hoe het alarm werkt, dus het wordt nooit bijgewerkt.',
     w_user: 'Je hebt gekozen om dit apparaat nooit bij te werken.',
     w_update_available: 'ZHA heeft nieuwe firmware klaarstaan. Er gebeurt niets tot je hem installeert.',
+    a_planned: 'ZHA heeft nieuwe firmware klaarstaan. Hij staat gepland voor de volgende automatische ronde, als er tijd genoeg is.',
+    a_sleeps: 'ZHA heeft nieuwe firmware klaarstaan. Dit gaat niet vanzelf: het apparaat heeft een batterij en slaapt. Installeer hem met de hand.',
+    a_tried: 'In de laatste automatische ronde lukte het niet. In de volgende ronde wordt het opnieuw geprobeerd.',
+    a_gave_up: 'Het lukte drie nachten achter elkaar niet, dus het wordt niet meer geprobeerd. Installeer hem met de hand.',
+    a_too_long: 'Dit duurt langer dan de tijd voor automatisch bijwerken. Installeer hem met de hand.',
+    a_battery_low: 'ZHA heeft nieuwe firmware klaarstaan.',
+    follows: 'Bijgewerkt op {date}. De maker werkt dit type in stappen bij, en dit is de volgende.',
+    later: 'Hierna volgt nog {versions}. De maker werkt dit type in stappen bij.',
+    next_step: 'Volgende stap',
+    step_of: 'stap 1 van {n}',
+    notes_link: 'Release notes',
+    notes_maker: 'Release notes van de maker',
+    notes_find: 'Zoek op die pagina naar {find}.',
+    d_notes: 'Release',
     w_skipped: 'Je hebt deze versie overgeslagen in Home Assistant. De volgende versie verschijnt weer.',
     w_up_to_date: 'Het apparaat heeft de nieuwste firmware die ZHA kent.',
     w_other_list: 'De community-lijst heeft nieuwere firmware, maar ZHA gebruikt die lijst niet voor dit merk.',
@@ -157,6 +201,21 @@ const STRINGS = {
     dlg_battery: 'Druk eerst op een knop van het apparaat en dan meteen op Installeren. Het kan één tot twee uur duren. Laat de batterij erin.',
     dlg_risk: 'Herstart Home Assistant intussen niet. In zeldzame gevallen maakt een update een apparaat kapot of werkt het daarna anders, en terug kan niet altijd.',
     cancel: 'Annuleren',
+    auto: 'Automatisch bijwerken',
+    auto_off: 'Uit. Je kunt updates ’s nachts vanzelf laten installeren.',
+    auto_set: 'Instellen',
+    auto_next: 'Volgende ronde: {day}, {from}–{until}.',
+    auto_open: 'Bezig tot {until}.',
+    auto_running: 'Nu: {name}.',
+    auto_devices: 'Gepland: {names}.',
+    auto_none: 'Er staat niets gepland.',
+    auto_more: '{names} en nog {n}',
+    auto_restart: 'Home Assistant moet nog herstarten om een update af te maken.',
+    u_planned: 'gepland',
+    u_waiting: 'vanaf {date}',
+    u_tried: 'lukte niet, nieuwe poging in de volgende ronde',
+    u_gave_up: 'lukte drie keer niet',
+    by_itself: 'automatisch',
     history: 'Laatste updates',
     h_ok: '{to} geïnstalleerd in {time}',
     h_not_started: 'reageerde niet',
@@ -246,7 +305,7 @@ const CSS = `
     color: inherit; font: inherit; text-align: left; cursor: pointer; }
   .row-text { min-width: 0; flex: 1; }
   .name { font-size: 15px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .meta { font-size: 13px; color: var(--secondary-text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .meta { font-size: 13px; color: var(--secondary-text-color); line-height: 1.35; overflow-wrap: anywhere; }
   .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; margin: 0 3px; background: var(--disabled-text-color, #9e9e9e); }
   .dot.new, .dot.busy { background: var(--primary-color); }
   .dot.ok { background: var(--success-color, #43a047); }
@@ -260,8 +319,13 @@ const CSS = `
   .detail .actions { display: flex; flex-wrap: wrap; gap: 6px; }
   .empty { font-size: 14px; color: var(--secondary-text-color); padding: 6px 0; }
   .more { align-self: flex-start; margin-top: 4px; }
-  .history h3 { margin: 0 0 4px; font-size: 14px; font-weight: 500; color: var(--secondary-text-color); }
-  .history div { font-size: 13px; padding: 2px 0; }
+  .history h3, .auto h3 { margin: 0 0 4px; font-size: 14px; font-weight: 500; color: var(--secondary-text-color); }
+  .history div, .auto div { font-size: 13px; padding: 2px 0; line-height: 1.4; overflow-wrap: anywhere; }
+  .auto .soft { color: var(--secondary-text-color); }
+  .auto b { font-weight: 500; color: var(--primary-text-color); }
+  a { color: var(--primary-color); }
+  a:focus-visible, .text-btn:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; border-radius: 4px; }
+  .text-btn { border: none; background: none; padding: 0; font: inherit; color: var(--primary-color); text-decoration: underline; cursor: pointer; }
   .history .bad { color: var(--error-color, #db4437); }
   .history time { color: var(--secondary-text-color); }
   dialog { border: none; border-radius: 16px; padding: 20px; max-width: 380px; width: calc(100% - 48px); box-sizing: border-box;
@@ -285,15 +349,17 @@ class ZigbeeFirmwareMonitorCard extends HTMLElement {
     this._all = false;
     this._busy = new Set();
     this._timer = null;
+    this._soonTimer = null;
+    this._watched = [];
     this._dialogDevice = null;
     this.shadowRoot.innerHTML = `<style>${CSS}</style>
       <ha-card><div class="wrap"><div class="head"></div><div class="runs"></div><div class="note top" role="status"></div>
-        <div class="chips"></div><div class="list"></div><div class="history"></div><div class="note foot"></div></div></ha-card>
+        <div class="chips"></div><div class="list"></div><div class="auto"></div><div class="history"></div><div class="note foot"></div></div></ha-card>
       <dialog><form method="dialog"><h3></h3><div class="text"></div><div class="buttons">
         <button class="btn" value="cancel" type="submit"></button><button class="btn primary" value="install" type="submit"></button></div></form></dialog>`;
     const find = (selector) => this.shadowRoot.querySelector(selector);
     this._el = { head: find('.head'), runs: find('.runs'), note: find('.top'), chips: find('.chips'), list: find('.list'),
-      history: find('.history'), foot: find('.foot'), dialog: find('dialog') };
+      auto: find('.auto'), history: find('.history'), foot: find('.foot'), dialog: find('dialog') };
     this.shadowRoot.addEventListener('click', (event) => this._onClick(event));
     this._el.dialog.addEventListener('close', () => this._onDialogClose());
   }
@@ -326,14 +392,26 @@ class ZigbeeFirmwareMonitorCard extends HTMLElement {
   }
 
   set hass(hass) {
-    const first = !this._hass;
+    const old = this._hass;
+    const first = !old;
     this._hass = hass;
     this._lang = hass?.locale?.language || hass?.language || 'en';
     this._t = strings(this._lang);
     if (first) {
       this._render();
       this._load();
+    } else if (this._watched.some((id) => old.states?.[id] !== hass.states?.[id])) {
+      this._soon();
     }
+  }
+
+  /* An update entity changed: show it now, not at the next minute. */
+  _soon() {
+    if (this._soonTimer || !this.isConnected) return;
+    this._soonTimer = setTimeout(() => {
+      this._soonTimer = null;
+      this._load(true);
+    }, SOON_MS);
   }
 
   connectedCallback() {
@@ -343,7 +421,8 @@ class ZigbeeFirmwareMonitorCard extends HTMLElement {
 
   disconnectedCallback() {
     clearTimeout(this._timer);
-    this._timer = null;
+    clearTimeout(this._soonTimer);
+    this._timer = this._soonTimer = null;
   }
 
   getCardSize() {
@@ -371,12 +450,17 @@ class ZigbeeFirmwareMonitorCard extends HTMLElement {
     return result?.response;
   }
 
-  async _load() {
-    if (!this._hass || this._loading) return;
+  async _load(again = false) {
+    if (!this._hass) return;
+    if (this._loading) {
+      if (again) this._soon();
+      return;
+    }
     this._loading = true;
     try {
       const data = await this._call('get_overview', {}, true);
       this._data = data?.ready ? data : null;
+      this._watched = this._data ? [...this._data.devices, ...(this._data.automatic?.software || [])].map((item) => item.entity_id) : [];
       this._error = null;
     } catch (err) {
       this._error = err?.code === 'not_found' || err?.code === 'service_not_found' ? this._t.not_found : fill(this._t.failed, { error: err?.message || err });
@@ -417,6 +501,14 @@ class ZigbeeFirmwareMonitorCard extends HTMLElement {
     return new Intl.DateTimeFormat(this._lang, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
   }
 
+  _day(iso) {
+    return new Intl.DateTimeFormat(this._lang, { weekday: 'long', day: 'numeric', month: 'short' }).format(new Date(iso));
+  }
+
+  _link(url, label) {
+    return /^https?:\/\//.test(url || '') ? `<a data-link="${esc(url)}" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>` : '';
+  }
+
   get _isAdmin() {
     return this._hass?.user?.is_admin !== false;
   }
@@ -445,7 +537,7 @@ class ZigbeeFirmwareMonitorCard extends HTMLElement {
     const data = this._data;
     el.note.textContent = this._error || this._note || (data ? '' : t.loading);
     if (!data) {
-      for (const part of ['runs', 'chips', 'list', 'history', 'foot']) el[part].innerHTML = '';
+      for (const part of ['runs', 'chips', 'list', 'auto', 'history', 'foot']) el[part].innerHTML = '';
       return;
     }
     el.runs.innerHTML = data.installs.map((run) => this._run(run)).join('');
@@ -453,6 +545,7 @@ class ZigbeeFirmwareMonitorCard extends HTMLElement {
     const count = (key) => (FILTERS[key] ? data.devices.filter((d) => FILTERS[key].includes(d.status)).length : data.devices.length);
     el.chips.innerHTML = Object.keys(FILTERS).map((key) => `<button class="chip" data-filter="${key}" aria-pressed="${key === current}">${esc(t[`f_${key}`])}<span class="n">${count(key)}</span></button>`).join('');
     this._renderList(current);
+    el.auto.innerHTML = this._automatic(data.automatic);
     el.history.innerHTML = this._config.show_history === false || !data.history.length ? '' : `<h3>${esc(t.history)}</h3>${data.history.slice(0, 5).map((item) => this._historyRow(item)).join('')}`;
     el.foot.textContent = [data.details_read ? '' : t.details_error, data.list.used && data.list.error ? t.list_error : ''].filter(Boolean).join(' ');
   }
@@ -469,11 +562,27 @@ class ZigbeeFirmwareMonitorCard extends HTMLElement {
       <div class="note">${esc([left, hint].filter(Boolean).map((s) => s.charAt(0).toUpperCase() + s.slice(1)).join('. ').replace(/\.\.$/, '.'))}</div></div>`;
   }
 
+  _automatic(plan) {
+    const t = this._t;
+    if (!plan) return '';
+    if (!plan.enabled) {
+      return this._isAdmin ? `<h3>${esc(t.auto)}</h3><div>${esc(t.auto_off)} <button class="text-btn" data-act="setup">${esc(t.auto_set)}</button></div>` : '';
+    }
+    const waiting = plan.software.filter((item) => t[`u_${item.state}`]);
+    const names = plan.devices.length > 4 ? fill(t.auto_more, { names: plan.devices.slice(0, 3).join(', '), n: plan.devices.length - 3 }) : plan.devices.join(', ');
+    const lines = [plan.open ? fill(t.auto_open, { until: plan.until }) : fill(t.auto_next, { day: this._day(plan.begins), from: plan.from, until: plan.until }),
+      plan.running ? fill(t.auto_running, { name: plan.running }) : '', names ? fill(t.auto_devices, { names }) : waiting.length ? '' : t.auto_none];
+    return `<h3>${esc(t.auto)}</h3><div>${esc(lines.filter(Boolean).join(' '))}</div>
+      ${waiting.map((item) => `<div class="soft"><b>${esc(item.name)}</b> ${esc(item.installed ?? '?')} → ${esc(item.latest ?? '?')} ·
+        ${esc(fill(t[`u_${item.state}`], { date: item.ready ? this._date(item.ready) : '' }))}${item.url ? ` · ${this._link(item.url, t.notes_link)}` : ''}</div>`).join('')}
+      ${plan.restart_needed ? `<div>${esc(t.auto_restart)}</div>` : ''}`;
+  }
+
   _historyRow(item) {
     const t = this._t;
     const text = item.ok ? fill(t.h_ok, { to: item.to, time: this._duration(item.seconds) })
       : fill(t[`h_${item.reason}`] || t.s_unknown, { pct: Math.round(item.percentage || 0) });
-    return `<div><time>${esc(this._date(item.ended))}</time> · ${esc(item.name)}: <span class="${item.ok ? '' : 'bad'}">${esc(text)}</span></div>`;
+    return `<div><time>${esc(this._date(item.ended))}</time> · ${esc(item.name)}: <span class="${item.ok ? '' : 'bad'}">${esc(text)}</span>${item.auto ? ` · ${esc(t.by_itself)}` : ''}</div>`;
   }
 
   _renderList(current) {
@@ -491,24 +600,39 @@ class ZigbeeFirmwareMonitorCard extends HTMLElement {
     const dot = DOTS[d.status] || '';
     const versions = d.status === 'update_available' || d.status === 'other_list' || d.status === 'skipped' ? `→ ${d.target ?? '?'}` : d.installed;
     const install = d.status === 'update_available' && this._isAdmin;
+    const label = d.follows && install ? t.next_step : t[`s_${d.status}`];
+    const step = d.later?.length && !d.follows ? fill(t.step_of, { n: d.later.length + 1 }) : '';
     const busy = this._data.installs.length > 0 || this._busy.has(d.device_id);
     return `<div class="row"><div class="row-line">
       <button class="row-main" data-open="${esc(d.device_id)}" aria-expanded="${open}">
         <span class="dot ${dot}">${dot === 'lock' ? icon(ICONS.lock, 16) : ''}</span>
-        <span class="row-text"><div class="name">${esc(d.name)}</div><div class="meta">${esc([t[`s_${d.status}`], versions].filter(Boolean).join(' · '))}</div></span></button>
+        <span class="row-text"><div class="name">${esc(d.name)}</div><div class="meta">${esc([label, versions, step].filter(Boolean).join(' · '))}</div></span></button>
       ${install ? `<button class="btn primary" data-install="${esc(d.device_id)}" ${busy || !d.can_install ? 'disabled' : ''}>${esc(t.install)}</button>` : ''}</div>
       ${open ? this._detail(d) : ''}</div>`;
   }
 
+  _steps(d) {
+    const t = this._t;
+    return [d.follows ? fill(t.follows, { date: this._date(d.follows) }) : '', d.later?.length ? fill(t.later, { versions: d.later.join(', ') }) : ''].filter(Boolean);
+  }
+
+  _notes(d) {
+    const t = this._t;
+    const link = d.target ? this._link(d.notes?.url, d.notes?.find ? t.notes_maker : t.notes_link) : '';
+    if (!link) return '';
+    return `<p>${link}${d.notes.find ? `. ${esc(fill(t.notes_find, { find: d.notes.find }))}` : ''}</p>`;
+  }
+
   _detail(d) {
     const t = this._t;
-    const why = d.status === 'offline' ? [t.w_offline, t[`w_${d.reason}`]] : [t[`w_${d.reason}`] || t[`w_${d.status}`]];
+    const why = d.status === 'offline' ? [t.w_offline, t[`w_${d.reason}`]] : [t[`a_${d.automatic}`] || t[`w_${d.reason}`] || t[`w_${d.status}`]];
+    why.unshift(...this._steps(d));
     if (d.problem === 'battery_low') why.push(fill(t.w_battery_low, { battery: Math.round(d.battery), min: this._data.min_battery }));
     if (d.status === 'up_to_date' && d.community) why.push(fill(t.w_community, { version: d.community }));
-    const facts = [[t.d_version, d.installed], [t.d_target, d.status === 'up_to_date' ? null : d.target], [t.d_model, [d.maker, d.model].filter(Boolean).join(' ')],
+    const facts = [[t.d_version, d.installed], [t.d_target, d.status === 'up_to_date' ? null : d.target], [t.d_notes, d.notes?.text], [t.d_model, [d.maker, d.model].filter(Boolean).join(' ')],
       [t.d_battery, d.battery === null ? null : `${Math.round(d.battery)}%`], [t.d_room, d.area]];
     const canBlock = this._isAdmin && d.reason !== 'bricks' && d.reason !== 'safety' && d.status !== 'installing';
-    return `<div class="detail">${why.filter(Boolean).map((text) => `<p>${esc(text)}</p>`).join('')}
+    return `<div class="detail">${why.filter(Boolean).map((text) => `<p>${esc(text)}</p>`).join('')}${this._notes(d)}
       <dl>${facts.filter(([, value]) => value).map(([label, value]) => `<dt>${esc(label)}</dt><dd>${esc(value)}</dd>`).join('')}</dl>
       <div class="actions"><button class="btn" data-device="${esc(d.device_id)}">${esc(t.open_device)}</button>
       ${canBlock ? `<button class="btn" data-block="${esc(d.device_id)}" data-to="${!d.blocked_by_user}">${esc(d.blocked_by_user ? t.unblock : t.block)}</button>` : ''}</div></div>`;
@@ -519,15 +643,18 @@ class ZigbeeFirmwareMonitorCard extends HTMLElement {
     if (!button || button.disabled || button.closest('dialog')) return;
     const set = button.dataset;
     if (set.act === 'check') this._act('check', 'check', {}, this._t.checking);
+    else if (set.act === 'setup') this._openPage(`/config/integrations/integration/${DOMAIN}`);
     else if (set.act === 'more') { this._all = true; this._render(); }
     else if (set.filter) { this._filter = set.filter; this._all = false; this._open = null; this._render(); }
     else if (set.open) { this._open = this._open === set.open ? null : set.open; this._render(); }
     else if (set.install) this._ask(set.install);
     else if (set.block) this._act(set.block, 'set_blocked', { device_id: set.block, blocked: set.to === 'true' });
-    else if (set.device) {
-      history.pushState(null, '', `/config/devices/device/${encodeURIComponent(set.device)}`);
-      window.dispatchEvent(new CustomEvent('location-changed', { detail: { replace: false } }));
-    }
+    else if (set.device) this._openPage(`/config/devices/device/${encodeURIComponent(set.device)}`);
+  }
+
+  _openPage(path) {
+    history.pushState(null, '', path);
+    window.dispatchEvent(new CustomEvent('location-changed', { detail: { replace: false } }));
   }
 
   _focus(kind, value) {
@@ -541,8 +668,8 @@ class ZigbeeFirmwareMonitorCard extends HTMLElement {
     const dialog = this._el.dialog;
     this._dialogDevice = d;
     dialog.querySelector('h3').textContent = fill(t.dlg_title, { name: d.name });
-    dialog.querySelector('.text').innerHTML = [fill(t.dlg_versions, { from: d.installed ?? '?', to: d.target ?? '?' }), d.mains === true ? t.dlg_mains : t.dlg_battery, t.dlg_risk]
-      .map((text) => `<p>${esc(text)}</p>`).join('');
+    dialog.querySelector('.text').innerHTML = [fill(t.dlg_versions, { from: d.installed ?? '?', to: d.target ?? '?' }), ...this._steps(d), d.mains === true ? t.dlg_mains : t.dlg_battery, t.dlg_risk]
+      .map((text) => `<p>${esc(text)}</p>`).join('') + this._notes(d);
     const [cancel, install] = dialog.querySelectorAll('button');
     cancel.textContent = t.cancel;
     install.textContent = t.install;

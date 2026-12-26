@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Zigbee Firmware Monitor",
-        "description": "Laat de firmware van je ZHA-apparaten zien, met de reden als er niets bij te werken is. Je hoeft niets in te vullen: hij gebruikt ZHA. Er wordt nooit iets vanzelf geïnstalleerd."
+        "description": "Laat de firmware van je ZHA-apparaten zien, met de reden als er niets bij te werken is. Je hoeft niets in te vullen: hij gebruikt ZHA. Er wordt niets vanzelf geïnstalleerd, tenzij je dat in de opties aanzet."
       }
     },
     "abort": {
@@ -40,9 +40,33 @@
               "notify_devices": "Telefoons met de Home Assistant-app. Laat leeg voor geen meldingen.",
               "notify_path": "Opent als je op de melding tikt, bijvoorbeeld /lovelace/onderhoud."
             }
+          },
+          "automatic": {
+            "name": "Automatisch bijwerken",
+            "data": {
+              "auto_enabled": "Updates vanzelf installeren",
+              "auto_from": "Van",
+              "auto_until": "Tot",
+              "auto_battery": "Ook Zigbee-apparaten op batterij",
+              "auto_software": "Ook deze andere updates",
+              "auto_wait_days": "Dagen wachten met andere updates",
+              "auto_restart": "Home Assistant herstarten als een update dat nodig heeft",
+              "auto_backup": "Eerst een back-up maken, waar dat kan"
+            },
+            "data_description": {
+              "auto_enabled": "Zigbee-apparaten op netstroom krijgen tussen deze tijden nieuwe firmware, één tegelijk. Geblokkeerde en overgeslagen updates blijven met rust.",
+              "auto_until": "Er begint geen firmware-update die naar verwachting later klaar is.",
+              "auto_battery": "Deze apparaten slapen en reageren ’s nachts vaak niet. Dan volgt de nacht erna een nieuwe poging, hooguit drie nachten.",
+              "auto_software": "Integraties, apps en andere firmware. Wees voorzichtig met Home Assistant zelf: een nieuwe versie kan aanpassingen van je vragen.",
+              "auto_wait_days": "Een kapotte versie wordt vaak binnen een paar dagen vervangen. Telt vanaf het moment dat deze integratie de versie voor het eerst ziet.",
+              "auto_restart": "Alleen tussen deze tijden, alleen na een update uit deze lijst en alleen als de configuratie geen fouten heeft."
+            }
           }
         }
       }
+    },
+    "error": {
+      "same_time": "Kies twee verschillende tijden."
     }
   },
   "entity": {

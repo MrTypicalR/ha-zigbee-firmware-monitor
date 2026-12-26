@@ -31,5 +31,6 @@ jobs:
         with:
           python-version: "3.13"
       - run: python tests/test_models.py
+      - run: python tests/test_schedule.py
       - run: pip install -r requirements_test.txt
       - run: python -m pytest tests -q

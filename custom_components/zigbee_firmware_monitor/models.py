@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass, field, replace
+import re
 from typing import Any
 
 INSTALLING = "installing"
@@ -58,6 +59,7 @@ BLOCK_BRICKS = "bricks"
 # IKEA itself, but other lists still offer them. https://github.com/zigpy/zigpy/issues/1428
 BRICKS = frozenset({(0x117C, 0x2200), (0x117C, 0x2206)})
 
+BATTERY_LOW = "battery_low"
 MIN_BATTERY = 40
 # How long a device gets to report its new version after the last part was sent.
 VERIFY_SECONDS = 45 * 60
@@ -124,6 +126,7 @@ class Image:
     max_hardware: int | None = None
     models: tuple[str, ...] = ()
     makers: tuple[str, ...] = ()
+    notes: str | None = None
 
 
 type Index = dict[tuple[int, int], tuple[Image, ...]]
@@ -161,6 +164,7 @@ def parse_index(raw: Any) -> Index:
                 max_hardware=_int(item.get("hardwareVersionMax")),
                 models=_texts(item.get("modelId")),
                 makers=_texts(item.get("manufacturerName")),
+                notes=item["releaseNotes"] if isinstance(item.get("releaseNotes"), str) else None,
             )
         )
     if raw and not result:
@@ -193,6 +197,9 @@ class Device:
     query: Query | None = None
     safety: bool = False
     blocked_by_user: bool = False
+    light: bool = False
+    release_url: str | None = None
+    release_summary: str | None = None
 
 
 @dataclass(frozen=True)
@@ -241,6 +248,73 @@ def next_version(images: Iterable[Image], installed: int | None) -> int | None:
     return max(fitting, default=None)
 
 
+def later_versions(device: Device, current: int | None, target: int | None, index: Index | None) -> tuple[int, ...]:
+    """Newer firmware that a device with version `current` can only get after `target`: some makers work in steps."""
+    images = matching_images(device, index) if index else ()
+    if current is None or target is None or target not in {image.version for image in images}:
+        return ()
+    steps: list[int] = []
+    version = target
+    while len(steps) < 10:
+        newer = next_version(images, version)
+        needs = max((image.min_current or 0 for image in images if image.version == newer), default=0)
+        # Without a lowest version it could have been installed at once, so it is not a step.
+        if newer is None or needs <= current:
+            break
+        steps.append(newer)
+        version = newer
+    return tuple(steps)
+
+
+# ---------------------------------------------------------------- release notes
+
+HUE = 0x100B
+IKEA = 0x117C
+# Pages of the makers with what changed; checked on 26 December 2026.
+HUE_LAMPS = "https://www.philips-hue.com/en-us/support/release-notes/lamps"
+HUE_ACCESSORIES = "https://www.philips-hue.com/en-us/support/release-notes/accessories"
+IKEA_NOTES = "https://ww8.ikea.com/ikeahomesmart/releasenotes/releasenotes.html"
+
+_URL = re.compile(r"https?://[^\s<>\"')]+")
+
+
+@dataclass(frozen=True)
+class Notes:
+    """What is known about what new firmware changes."""
+
+    url: str | None = None
+    text: str | None = None
+    # What to look for on the page of the maker.
+    find: str | None = None
+
+
+def web_url(value: Any) -> str | None:
+    """A web address, or None. Nothing else may end up behind a link."""
+    text = value.strip() if isinstance(value, str) else ""
+    return text if _URL.fullmatch(text) else None
+
+
+def notes_for(device: Device, target: int | None, index: Index | None) -> Notes:
+    """The release notes: from ZHA, from the community list, or the page of the maker."""
+    if target is None:
+        return Notes()
+    url = web_url(device.release_url)
+    text = device.release_summary or ""
+    images = matching_images(device, index) if index else ()
+    listed = next((image.notes for image in images if image.version == target and image.notes), "")
+    if url is None and (found := _URL.search(listed)):
+        url = found.group().rstrip(".,;")
+    text = " ".join(_URL.sub("", text or listed).split())[:300]
+    find = None
+    maker = device.query.manufacturer if device.query else None
+    if url is None and maker == HUE:
+        url = HUE_LAMPS if device.light else HUE_ACCESSORIES
+        find = f"100b-{device.query.image_type:x}" if device.query else None
+    elif url is None and maker == IKEA:
+        url = IKEA_NOTES
+    return Notes(url, text or None, find)
+
+
 def block_reason(device: Device, protect_safety: bool = True) -> str | None:
     """Why this device is never updated, or None."""
     if device.query and (device.query.manufacturer, device.query.image_type) in BRICKS:
@@ -271,7 +345,7 @@ def judge(device: Device, index: Index | None, protect_safety: bool = True) -> V
             target=device.latest,
             community=community,
             can_install=not low,
-            problem="battery_low" if low else None,
+            problem=BATTERY_LOW if low else None,
         )
     if device.latest is not None:
         return Verdict(SKIPPED if device.skipped else UP_TO_DATE, target=device.latest, community=community)
@@ -303,6 +377,9 @@ class Install:
     from_version: int | None = None
     target: int | None = None
     mains: bool | None = None
+    model: str | None = None
+    # Started by the schedule, not by you.
+    auto: bool = False
     percentage: float | None = None
     first: tuple[float, float] | None = None
     running: bool = False
@@ -339,6 +416,8 @@ class Result:
     reason: str | None = None
     percentage: float | None = None
     mains: bool | None = None
+    model: str | None = None
+    auto: bool = False
 
 
 # Why an update did not succeed.
@@ -348,7 +427,7 @@ FAIL_NOT_CONFIRMED = "not_confirmed"
 FAIL_RESTART = "restart"
 
 
-def begin(device: Device, now: float) -> Install:
+def begin(device: Device, now: float, auto: bool = False) -> Install:
     """An update that starts now."""
     return Install(
         entity_id=device.entity_id,
@@ -358,6 +437,8 @@ def begin(device: Device, now: float) -> Install:
         from_version=device.installed,
         target=device.latest,
         mains=device.mains,
+        model=device.model,
+        auto=auto,
     )
 
 
@@ -374,6 +455,8 @@ def _result(install: Install, now: float, ok: bool, version: int | None, reason:
         reason=reason,
         percentage=install.percentage,
         mains=install.mains,
+        model=install.model,
+        auto=install.auto,
     )
 
 
@@ -443,6 +526,8 @@ def install_from_dict(data: Mapping[str, Any]) -> Install | None:
             from_version=_int(data.get("from_version")),
             target=_int(data.get("target")),
             mains=data.get("mains"),
+            model=data.get("model"),
+            auto=bool(data.get("auto")),
             percentage=number(data.get("percentage")),
             first=(float(first[0]), float(first[1])) if first else None,
             running=bool(data.get("running")),
@@ -483,13 +568,14 @@ def new_message(found: list[tuple[Device, Verdict]]) -> dict[str, str]:
     return {"title": "New Zigbee firmware", "message": f"For {len(found)} devices: {names}."}
 
 
-def result_message(result: Result) -> dict[str, str]:
+def result_message(result: Result, later: tuple[int, ...] = ()) -> dict[str, str]:
     """How an update ended."""
     if result.ok:
         took = duration_text(result.ended - result.started)
+        more = f" One more step follows: {version_text(later[0])}." if later else ""
         return {
             "title": "Firmware installed",
-            "message": f"{result.name} now runs {version_text(result.to_version)}. It took {took}.",
+            "message": f"{result.name} now runs {version_text(result.to_version)}. It took {took}.{more}",
         }
     if result.reason == FAIL_NOT_CONFIRMED:
         return {

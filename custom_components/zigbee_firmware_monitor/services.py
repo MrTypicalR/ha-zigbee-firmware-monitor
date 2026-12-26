@@ -17,6 +17,7 @@ from .const import CONF_BLOCKED, DOMAIN
 from .coordinator import FirmwareCoordinator
 from .models import (
     BLOCKED,
+    INSTALLING,
     MIN_BATTERY,
     NO_INFO,
     NOTHING_NEWER,
@@ -25,6 +26,8 @@ from .models import (
     Device,
     Install,
     Verdict,
+    later_versions,
+    notes_for,
     sort_key,
     version_text,
 )
@@ -44,8 +47,14 @@ def _coordinator(hass: HomeAssistant) -> FirmwareCoordinator:
     raise ServiceValidationError(translation_domain=DOMAIN, translation_key="not_loaded")
 
 
-def device_row(device: Device, verdict: Verdict) -> dict[str, Any]:
+def device_row(coordinator: FirmwareCoordinator, device: Device, verdict: Verdict) -> dict[str, Any]:
     """One device for the card."""
+    watch = coordinator.watch
+    index = coordinator.index if coordinator.use_list else None
+    offered = verdict.status in (UPDATE_AVAILABLE, INSTALLING)
+    later = later_versions(device, device.installed, verdict.target, index) if offered else ()
+    notes = notes_for(device, verdict.target, index)
+    step = watch.follow_up(device) if watch and offered else None
     return {
         "device_id": device.device_id,
         "entity_id": device.entity_id,
@@ -63,6 +72,11 @@ def device_row(device: Device, verdict: Verdict) -> dict[str, Any]:
         "can_install": verdict.can_install,
         "problem": verdict.problem,
         "blocked_by_user": device.blocked_by_user,
+        # The versions that can only be installed after this one, and the update this one follows on.
+        "later": [version_text(version) for version in later],
+        "follows": dt_util.utc_from_timestamp(float(step["ended"])).isoformat() if step else None,
+        "notes": {"url": notes.url, "text": notes.text, "find": notes.find},
+        "automatic": watch.automatic.device_state(device.device_id) if watch and watch.automatic else None,
     }
 
 
@@ -84,6 +98,7 @@ def install_row(install: Install, now: float) -> dict[str, Any]:
 
 def overview(coordinator: FirmwareCoordinator) -> dict[str, Any]:
     """Everything the card shows."""
+    coordinator.async_ensure_fresh()
     data = coordinator.data
     watch = coordinator.watch
     if data is None or watch is None:
@@ -100,6 +115,7 @@ def overview(coordinator: FirmwareCoordinator) -> dict[str, Any]:
             "reason": item.get("reason"),
             "percentage": item.get("percentage"),
             "mains": item.get("mains"),
+            "auto": bool(item.get("auto")),
             "ended": dt_util.utc_from_timestamp(float(item.get("ended") or 0)).isoformat(),
             "seconds": round(float(item.get("ended") or 0) - float(item.get("started") or 0)),
         }
@@ -107,7 +123,7 @@ def overview(coordinator: FirmwareCoordinator) -> dict[str, Any]:
     ]
     return {
         "ready": True,
-        "devices": [device_row(device, data.verdicts[device.device_id]) for device in order],
+        "devices": [device_row(coordinator, device, data.verdicts[device.device_id]) for device in order],
         "installs": [install_row(install, now) for install in watch.installs.values()],
         "history": history,
         "counts": {
@@ -120,6 +136,7 @@ def overview(coordinator: FirmwareCoordinator) -> dict[str, Any]:
         "list": coordinator.as_dict(),
         "details_read": data.details_read,
         "min_battery": MIN_BATTERY,
+        "automatic": watch.automatic.as_dict() if watch.automatic else {"enabled": False},
     }
 
 

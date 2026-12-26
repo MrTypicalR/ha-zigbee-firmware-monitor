@@ -20,6 +20,7 @@
 <div class="bar">
   <button id="lang">nl / en</button><button id="dark">light / dark</button><button id="step">next step of the update</button>
   <button id="none">no updates</button><button id="broken">no details, no list</button><button id="user">admin / user</button>
+  <button id="auto">automatic off / on / busy</button><button id="change">an update entity changes</button>
 </div>
 <div class="cards"><div id="a"></div><div id="b"></div></div>
 <div id="log"></div>
@@ -30,11 +31,16 @@
   const iso = (msAgo) => new Date(Date.now() - msAgo).toISOString();
   const row = (id, name, status, o = {}) => ({ device_id: id, entity_id: `update.${id}`, name, area: 'Studeerkamer', maker: 'Maker', model: 'LAMP-1',
     mains: true, battery: null, status, reason: null, installed: '0x00000010', target: null, community: null, can_install: status === 'update_available',
-    problem: null, blocked_by_user: false, ...o });
-  const state = { lang: 'nl', step: 0, none: false, broken: false, admin: true };
+    problem: null, blocked_by_user: false, later: [], follows: null, notes: { url: null, text: null, find: null },
+    automatic: null, ...o });
+  const state = { lang: 'nl', step: 0, none: false, broken: false, admin: true, auto: 1 };
   let devices = [
-    row('d1', 'Studeerkamer - Lamp', 'update_available', { target: '0x00000020', community: '0x00000020' }),
-    row('d2', 'Logeerkamer - Draaiknop', 'update_available', { target: '0x00000021', mains: false, battery: 80, model: 'REMOTE', area: 'Logeerkamer' }),
+    row('d1', 'Studeerkamer - Lamp', 'update_available', { target: '0x00000020', community: '0x00000020', later: ['0x00000028'], automatic: 'planned',
+      notes: { url: 'https://example.org/notes/lamps', text: null, find: '100b-114' } }),
+    row('d14', 'Studeerkamer - Leeslamp', 'update_available', { installed: '0x00000020', target: '0x00000028', follows: iso(600000), automatic: 'planned',
+      notes: { url: 'https://example.org/notes', text: 'Version: 40.0', find: null } }),
+    row('d2', 'Logeerkamer - Draaiknop', 'update_available', { target: '0x00000021', mains: false, battery: 80, model: 'REMOTE', area: 'Logeerkamer', automatic: 'sleeps',
+      notes: { url: 'javascript:alert(1)', text: '<b>x</b>', find: null } }),
     row('d3', 'Bijkeuken - Schakelaar met een hele lange naam', 'update_available', { target: '0x00000022', mains: false, battery: 25, can_install: false, problem: 'battery_low' }),
     row('d4', 'Balkon - Lamp', 'other_list', { target: '0x00000030', community: '0x00000030' }),
     row('d5', 'Serre - Lamp', 'blocked', { reason: 'bricks', target: '0x00000023' }),
@@ -51,10 +57,20 @@
   const steps = [{ phase: 'starting', percentage: null, remaining: null }, { phase: 'running', percentage: 0.4, remaining: null },
     { phase: 'running', percentage: 42.6, remaining: 3240 }, { phase: 'verifying', percentage: 100, remaining: null }];
   const past = [
-    { name: 'Garage - Bewegingssensor', ok: true, from: '0x00000011', to: '0x00000024', reason: null, percentage: 100, mains: false, ended: iso(7200000), seconds: 4980 },
+    { name: 'Garage - Bewegingssensor', ok: true, from: '0x00000011', to: '0x00000024', reason: null, percentage: 100, mains: false, auto: true, ended: iso(7200000), seconds: 4980 },
     { name: 'Logeerkamer - Draaiknop', ok: false, from: '0x00000010', to: '0x00000021', reason: 'not_started', percentage: null, mains: false, ended: iso(90000000), seconds: 40 },
     { name: 'Gang - Lamp', ok: false, from: '0x01', to: '0x02', reason: 'stopped', percentage: 42.3, mains: true, ended: iso(190000000), seconds: 900 },
   ];
+  const later = (hours) => new Date(Date.now() + hours * 3600000).toISOString();
+  const app = (id, name, state_, o = {}) => ({ entity_id: `update.${id}`, name, installed: '1.0.0', latest: '1.1.0', url: `https://example.org/${id}`, state: state_, ready: null, ...o });
+  function automatic() {
+    if (!state.auto) return { enabled: false };
+    return { enabled: true, from: '02:00', until: '06:00', begins: later(8), ends: later(12), open: state.auto === 2, restart: false, restart_needed: state.auto === 2,
+      devices: ['Studeerkamer - Lamp', 'Studeerkamer - Leeslamp', 'Bureau - Lamp', 'Gang - Lamp', 'Serre - Lamp'].slice(0, state.auto === 2 ? 2 : 5),
+      running: state.auto === 2 ? 'Voorbeeld-integratie' : null,
+      software: [app('one', 'Voorbeeld-integratie', 'planned'), app('two', 'Tweede integratie', 'waiting', { ready: later(50) }),
+        app('three', 'App <b>drie</b>', 'gave_up', { url: null }), app('four', 'Bijgewerkt', 'current')] };
+  }
   function overview() {
     let list = devices.filter((d) => !state.none || d.status !== 'update_available');
     let installs = [];
@@ -63,12 +79,13 @@
       installs = [{ device_id: running.device_id, name: running.name, from: running.installed, to: running.target, mains: running.mains, started: iso(600000), ...step }];
       list = list.map((d) => (d.device_id === running.device_id ? { ...d, status: 'installing', can_install: false } : d));
     }
-    return { ready: true, devices: list, installs, history: past, counts: {}, details_read: !state.broken, min_battery: 40,
+    return { ready: true, devices: list, installs, history: past, counts: {}, details_read: !state.broken, min_battery: 40, automatic: automatic(),
       list: { used: true, read: iso(3600000), error: state.broken ? 'TimeoutError' : null } };
   }
   const log = (text) => { document.getElementById('log').textContent = `${text}\n${document.getElementById('log').textContent}`.slice(0, 2000); };
+  const entities = { 'update.d1': {} };
   const makeHass = () => ({
-    language: state.lang, locale: { language: state.lang }, user: { is_admin: state.admin },
+    states: { ...entities }, language: state.lang, locale: { language: state.lang }, user: { is_admin: state.admin },
     async callWS(msg) {
       log(`${msg.type} ${msg.service} ${JSON.stringify(msg.service_data)}${msg.return_response ? ' +response' : ''}`);
       if (msg.service === 'get_overview') return { response: overview() };
@@ -100,6 +117,8 @@
     on('dark', () => document.body.classList.toggle('dark'));
     on('none', () => { state.none = !state.none; });
     on('broken', () => { state.broken = !state.broken; });
+    on('auto', () => { state.auto = (state.auto + 1) % 3; });
+    document.getElementById('change').onclick = () => { entities['update.d1'] = {}; cards.forEach((card) => { card.hass = makeHass(); }); };
     on('user', () => { state.admin = !state.admin; });
     on('step', () => { if (state.step >= steps.length - 1) running = null; else state.step += 1; });
   };

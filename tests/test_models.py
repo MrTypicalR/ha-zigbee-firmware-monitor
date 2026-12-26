@@ -231,7 +231,7 @@ def test_after_a_restart() -> None:
 def test_store() -> None:
     install = replace(m.begin(BASE, 12.5), running=True, percentage=40.0, first=(13.0, 0.0), sent_at=99.0)
     assert m.install_from_dict(m.install_to_dict(install)) == install
-    assert m.install_from_dict(m.install_to_dict(m.begin(BASE, 1))) == m.begin(BASE, 1)
+    assert m.install_from_dict(m.install_to_dict(m.begin(BASE, 1, auto=True))) == m.begin(BASE, 1, auto=True)
     good = m.install_to_dict(install)
     for bad in ({}, {"entity_id": "x"}, {**good, "first": [1]}, {**good, "started": "x"}):
         assert m.install_from_dict(bad) is None
@@ -245,6 +245,7 @@ def test_messages() -> None:
     assert m.new_message(many[:2])["message"] == "For 2 devices: d and e."
     ok = m.Result("u", "d", "Lamp", True, 0, 5640, 0x10, 0x20)
     assert m.result_message(ok)["message"] == "Lamp now runs 0x00000020. It took 1 h 34 min."
+    assert m.result_message(ok, (0x30, 0x40))["message"].endswith("1 h 34 min. One more step follows: 0x00000030.")
     bad = replace(ok, ok=False, reason=m.FAIL_NOT_STARTED)
     assert "Press a button" in m.result_message(replace(bad, mains=False))["message"]
     assert "Press a button" not in m.result_message(replace(bad, mains=True))["message"]
@@ -252,6 +253,37 @@ def test_messages() -> None:
     assert "restarted" in m.result_message(replace(bad, reason=m.FAIL_RESTART))["message"]
     assert m.result_message(replace(bad, reason=m.FAIL_NOT_CONFIRMED))["title"] == "Firmware not confirmed"
     assert m.duration_text(5) == "1 min" and m.duration_text(3600) == "1 h"
+
+
+def test_steps() -> None:
+    entries = index(
+        item(0x20, minFileVersion=0x08, maxFileVersion=0x1F), item(0x30, minFileVersion=0x20), item(0x40, minFileVersion=0x30)
+    )
+    assert m.judge(BASE, entries).community == 0x20
+    assert m.later_versions(BASE, 0x10, 0x20, entries) == (0x30, 0x40)
+    assert m.later_versions(BASE, 0x20, 0x30, entries) == (0x40,)
+    assert m.later_versions(BASE, 0x30, 0x40, entries) == ()
+    # Newer firmware without a lowest version is not a step: ZHA could have offered it at once.
+    assert m.later_versions(BASE, 0x10, 0x20, index(item(0x20), item(0x30))) == ()
+    # What ZHA offers is not in the list, so the list says nothing about what comes next.
+    assert m.later_versions(BASE, 0x10, 0x21, entries) == ()
+    assert m.later_versions(BASE, None, 0x20, entries) == m.later_versions(BASE, 0x10, None, entries) == ()
+    assert m.later_versions(BASE, 0x10, 0x20, None) == ()
+
+
+def test_release_notes() -> None:
+    listed = index(item(0x20, releaseNotes="Better colours. https://example.org/a?b=1, and more"))
+    assert m.notes_for(BASE, 0x20, listed) == m.Notes("https://example.org/a?b=1", "Better colours. and more")
+    assert m.notes_for(BASE, 0x20, index(item(0x20, releaseNotes=5))) == m.Notes()
+    assert m.notes_for(BASE, 0x30, listed) == m.notes_for(BASE, None, listed) == m.Notes()
+    own = replace(BASE, release_url="https://example.org/own", release_summary="Version: 43.0")
+    assert m.notes_for(own, 0x20, listed) == m.Notes("https://example.org/own", "Version: 43.0")
+    for bad in ("javascript:alert(1)", "https://x y", "https://x\"onclick=", "", None, 5):
+        assert m.notes_for(replace(BASE, release_url=bad), 0x20, None) == m.Notes()
+    hue = replace(BASE, query=m.Query(m.HUE, 0x114), light=True)
+    assert m.notes_for(hue, 0x20, None) == m.Notes(m.HUE_LAMPS, None, "100b-114")
+    assert m.notes_for(replace(hue, light=False), 0x20, None).url == m.HUE_ACCESSORIES
+    assert m.notes_for(replace(BASE, query=m.Query(m.IKEA, 1)), 0x20, None) == m.Notes(m.IKEA_NOTES)
 
 
 def test_counts() -> None:

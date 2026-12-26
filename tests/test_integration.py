@@ -16,13 +16,14 @@ import pytest
 
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
-from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.data_entry_flow import FlowResultType, InvalidData
 from homeassistant.exceptions import ServiceValidationError
-from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers import device_registry as dr, entity_registry as er, issue_registry as ir
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
     MockModule,
     async_capture_events,
+    async_fire_time_changed,
     async_mock_service,
     mock_integration,
 )
@@ -36,6 +37,19 @@ from custom_components.zigbee_firmware_monitor.zha_details import Details, read_
 DETAILS = "custom_components.zigbee_firmware_monitor.coordinator.read_details"
 MAKER = 0x1234
 OLD, NEW, NEWER = "0x00000010", "0x00000020", "0x00000030"
+APP = "update.app"
+
+
+def app(hass: HomeAssistant, installed: str = "1.0", latest: str = "1.1", in_progress: bool = False) -> None:
+    """An update of an integration or app that can install and make a backup."""
+    hass.states.async_set(
+        APP,
+        "off" if installed == latest else "on",
+        {
+            "friendly_name": "App", "installed_version": installed, "latest_version": latest, "in_progress": in_progress,
+            "supported_features": 1 | 8, "release_url": "https://example.org/app",
+        },
+    )
 
 
 class FakeZha:
@@ -186,12 +200,40 @@ async def test_options(hass: HomeAssistant, zha: FakeZha) -> None:
             "hide_blocked": False,
             "community_list": False,
             "notifications": {"notify_devices": [], "notify_path": " /lovelace/x "},
+            "automatic": {"auto_enabled": True, "auto_from": "23:00:00", "auto_until": "05:30:00"},
         },
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done(wait_background_tasks=True)
     assert entry.options["notifications"]["notify_path"] == "/lovelace/x"
+    assert entry.options["automatic"]["auto_until"] == "05:30:00"
     assert (await statuses(hass))["lamp"] == ("blocked", "user")
+
+
+async def test_options_of_the_schedule(hass: HomeAssistant, zha: FakeZha) -> None:
+    zha.add("lamp", latest=NEW)
+    app(hass, latest="1.0")
+    hass.states.async_set("update.only_tells", "on", {"installed_version": "1", "latest_version": "2", "supported_features": 0})
+    entry = await setup(hass)
+    assert (await overview(hass))["automatic"] == {"enabled": False}
+    base = {"protect_safety": True, "hide_blocked": True, "community_list": True, "notifications": {}}
+
+    async def choose(**automatic: Any) -> dict[str, Any]:
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+        return await hass.config_entries.options.async_configure(result["flow_id"], {**base, "automatic": automatic})
+
+    result = await choose(auto_enabled=True, auto_from="02:00:00", auto_until="02:00:00")
+    assert (result["type"], result["errors"]) == (FlowResultType.FORM, {"base": "same_time"})
+    for refused in (zha.entities["lamp"], "update.only_tells"):
+        with pytest.raises(InvalidData):
+            await choose(auto_software=[refused])
+    result = await choose(auto_enabled=True, auto_software=[APP], auto_wait_days=2.0)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert entry.options["automatic"]["auto_wait_days"] == 2
+    plan = (await overview(hass))["automatic"]
+    assert (plan["enabled"], plan["from"], plan["until"], plan["devices"]) == (True, "02:00", "06:00", ["lamp"])
+    assert plan["software"][0]["state"] == "current"
 
 
 # ------------------------------------------------------------------ statuses
@@ -469,6 +511,188 @@ async def test_restart_during_an_update(hass: HomeAssistant, zha: FakeZha, hass_
     assert data["history"][0]["reason"] == "restart"
 
 
+# ------------------------------------------------------------------ by itself
+
+
+async def minute(hass: HomeAssistant, freezer: Any, to: str | None = None) -> None:
+    """One minute later, or at this time."""
+    if to is None:
+        freezer.tick(timedelta(seconds=61))
+    else:
+        freezer.move_to(to)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+
+async def install_all(hass: HomeAssistant, entry: MockConfigEntry, zha: FakeZha, key: str, to: str, then: str) -> None:
+    """ZHA installs what was asked, and offers `then` after that."""
+    before = hass.states.get(zha.entities[key]).attributes["installed_version"]
+    for percentage in (0.0, 100.0):
+        zha.set(key, installed=before, latest=to, in_progress=True, percentage=percentage)
+        await refresh(hass, entry)
+    zha.set(key, installed=to, latest=then)
+    await refresh(hass, entry)
+
+
+async def test_automatic_firmware(hass: HomeAssistant, zha: FakeZha, freezer) -> None:
+    await hass.config.async_set_time_zone("UTC")
+    freezer.move_to("2030-01-10 01:50:00+00:00")
+    push = async_mock_service(hass, "notify", "mobile_app_test_phone")
+    install = async_mock_service(hass, "update", "install")
+    async_mock_service(hass, "homeassistant", "update_entity")
+    async_mock_service(hass, "update", "skip")
+    zha.add("lamp", latest=NEW)
+    zha.add("remote", latest=NEW, mains=False, battery=90)
+    zha.add("alarm", latest=NEW, alarm=True)
+    entry = await setup(hass, notifications={"notify_devices": [phone(hass)]}, automatic={"auto_enabled": True})
+    plans = {row["name"]: row["automatic"] for row in (await overview(hass))["devices"]}
+    assert plans == {"lamp": "planned", "remote": "sleeps", "alarm": None}
+    await minute(hass, freezer)
+    assert not install
+    await minute(hass, freezer, "2030-01-10 02:00:30+00:00")
+    assert [call.data["entity_id"] for call in install] == [zha.entities["lamp"]]
+    await minute(hass, freezer)
+    assert len(install) == 1  # It still runs.
+    # The maker works in steps: the next version follows in the same night, without a message at night.
+    await install_all(hass, entry, zha, "lamp", NEW, NEWER)
+    row = next(row for row in (await overview(hass))["devices"] if row["name"] == "lamp")
+    assert row["follows"] and row["target"] == NEWER
+    await minute(hass, freezer)
+    assert len(install) == 2
+    await install_all(hass, entry, zha, "lamp", NEWER, NEWER)
+    await minute(hass, freezer)
+    assert len(install) == 2 and not push
+    assert (await overview(hass))["history"][0]["auto"] is True
+    await minute(hass, freezer, "2030-01-10 06:00:30+00:00")
+    assert [call.data["message"] for call in push] == ["Installed: lamp."]
+    assert push[0].data["data"]["push"] == {"interruption-level": "passive"}
+    await minute(hass, freezer)
+    assert len(push) == 1
+
+
+async def test_automatic_firmware_that_fails(hass: HomeAssistant, zha: FakeZha, freezer) -> None:
+    await hass.config.async_set_time_zone("UTC")
+    freezer.move_to("2030-01-10 02:00:00+00:00")
+    install = async_mock_service(hass, "update", "install")
+    zha.add("lamp", latest=NEW)
+    entry = await setup(hass, automatic={"auto_enabled": True})
+    for night in range(10, 15):
+        await minute(hass, freezer, f"2030-01-{night} 02:01:30+00:00")
+        zha.set("lamp", latest=NEW, in_progress=True)
+        await refresh(hass, entry)
+        zha.set("lamp", latest=NEW)
+        await refresh(hass, entry)
+        await minute(hass, freezer)  # Not again in the same night.
+        assert len(install) == min(night - 9, 3)
+    assert (await overview(hass))["devices"][0]["automatic"] == "gave_up"
+
+
+async def test_automatic_software_first(hass: HomeAssistant, zha: FakeZha, hass_storage: dict[str, Any], freezer) -> None:
+    await hass.config.async_set_time_zone("UTC")
+    freezer.move_to("2030-01-10 12:00:00+00:00")
+    install = async_mock_service(hass, "update", "install")
+    restart = async_mock_service(hass, "homeassistant", "restart")
+    zha.add("lamp", latest=NEW)
+    app(hass)
+    entry = await setup(
+        hass, automatic={"auto_enabled": True, "auto_software": [APP], "auto_wait_days": 1, "auto_restart": True}
+    )
+    plan = (await overview(hass))["automatic"]["software"][0]
+    assert (plan["state"], plan["ready"], plan["url"]) == (
+        "waiting", "2030-01-11T12:00:00+00:00", "https://example.org/app",
+    )
+    # The first night the version is not old enough, so only the lamp gets its turn. That one does not work.
+    await minute(hass, freezer, "2030-01-11 02:01:30+00:00")
+    assert [call.data["entity_id"] for call in install] == [zha.entities["lamp"]]
+    await minute(hass, freezer, "2030-01-11 02:20:00+00:00")
+    await refresh(hass, entry)
+    install.clear()
+
+    # Nothing is installed while a backup is made or while you install something yourself, also not the lamp.
+    backup = er.async_get(hass).async_get_or_create("sensor", "backup", "backup_manager_state").entity_id
+    hass.states.async_set(backup, "create_backup")
+    await minute(hass, freezer, "2030-01-12 02:01:30+00:00")
+    assert not install
+    hass.states.async_set(backup, "idle")
+    hass.states.async_set("update.by_hand", "on", {"in_progress": True})
+    await minute(hass, freezer)
+    assert not install
+    hass.states.async_set("update.by_hand", "off", {"in_progress": False})
+    await minute(hass, freezer)
+    assert [dict(call.data) for call in install] == [{"entity_id": APP, "backup": True}]
+    app(hass, in_progress=True)
+    await minute(hass, freezer)
+    # The entry is loaded again, like after a restart: the update is still followed.
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert (await overview(hass))["automatic"]["running"] == "App"
+    await minute(hass, freezer)
+    assert len(install) == 1 and not restart
+    app(hass, installed="1.1")
+    ir.async_create_issue(
+        hass, "demo", "restart_required_1", is_fixable=True, severity=ir.IssueSeverity.WARNING, translation_key="restart_required"
+    )
+    await minute(hass, freezer)
+    assert len(restart) == 1 and len(install) == 1  # First the restart, then the lamp.
+    ir.async_delete_issue(hass, "demo", "restart_required_1")
+    await minute(hass, freezer)
+    assert install[-1].data["entity_id"] == zha.entities["lamp"]
+
+
+async def test_no_restart_when_not_chosen(hass: HomeAssistant, zha: FakeZha, hass_storage: dict[str, Any], freezer) -> None:
+    await hass.config.async_set_time_zone("UTC")
+    freezer.move_to("2030-01-10 02:00:00+00:00")
+    push = async_mock_service(hass, "notify", "mobile_app_test_phone")
+    async_mock_service(hass, "update", "install")
+    restart = async_mock_service(hass, "homeassistant", "restart")
+    app(hass)
+    await setup(
+        hass, notifications={"notify_devices": [phone(hass)]},
+        automatic={"auto_enabled": True, "auto_software": [APP], "auto_wait_days": 0},
+    )
+    await minute(hass, freezer)
+    app(hass, installed="1.1")
+    ir.async_create_issue(
+        hass, "demo", "restart_required_1", is_fixable=True, severity=ir.IssueSeverity.WARNING, translation_key="restart_required"
+    )
+    await minute(hass, freezer)
+    await minute(hass, freezer, "2030-01-10 06:01:00+00:00")
+    assert not restart
+    assert push[0].data["message"] == "Installed: App. Restart Home Assistant to finish."
+
+
+async def test_steps_and_notes(hass: HomeAssistant, zha: FakeZha, aioclient_mock: AiohttpClientMocker) -> None:
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(
+        COMMUNITY_URL,
+        json=[
+            {"manufacturerCode": MAKER, "imageType": 1, "fileVersion": 0x20, "releaseNotes": "https://example.org/20"},
+            {"manufacturerCode": MAKER, "imageType": 1, "fileVersion": 0x30, "minFileVersion": 0x20},
+        ],
+    )
+    zha.add("lamp", latest=NEW)
+    await setup(hass)
+    row = (await overview(hass))["devices"][0]
+    assert row["later"] == [NEWER] and row["follows"] is None
+    assert row["notes"] == {"url": "https://example.org/20", "text": None, "find": None}
+    # The card never shows an old version, also when the entity changed just now.
+    zha.set("lamp", installed=NEW, latest=NEWER)
+    row = (await overview(hass))["devices"][0]
+    assert (row["installed"], row["target"], row["later"]) == (NEW, NEWER, [])
+
+
+async def test_check_after_an_update(hass: HomeAssistant, zha: FakeZha, freezer) -> None:
+    async_mock_service(hass, "update", "install")
+    update = async_mock_service(hass, "homeassistant", "update_entity")
+    lamp = zha.add("lamp", latest=NEW)
+    entry = await setup(hass)
+    await act(hass, "install", lamp)
+    await install_all(hass, entry, zha, "lamp", NEW, NEW)
+    assert not update
+    await minute(hass, freezer)
+    assert len(update) == 1
+
+
 async def test_check_now(hass: HomeAssistant, zha: FakeZha, aioclient_mock: AiohttpClientMocker) -> None:
     update = async_mock_service(hass, "homeassistant", "update_entity")
     zha.add("lamp")
@@ -481,7 +705,11 @@ async def test_check_now(hass: HomeAssistant, zha: FakeZha, aioclient_mock: Aioh
 
 async def test_diagnostics_have_no_names(hass: HomeAssistant, zha: FakeZha) -> None:
     lamp = zha.add("secret_room_lamp", latest=NEW)
-    entry = await setup(hass, blocked_devices=[lamp], hide_blocked=False)
+    zha.add("secret_room_plug", latest=NEW)
+    entry = await setup(
+        hass, blocked_devices=[lamp], hide_blocked=False,
+        automatic={"auto_enabled": True, "auto_software": ["update.secret_room_app"]},
+    )
     result = await async_get_config_entry_diagnostics(hass, entry)
     assert result["devices"][0]["status"] == "blocked"
     text = repr({**result, "devices": [{**row, "model": None} for row in result["devices"]]})

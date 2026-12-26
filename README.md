@@ -6,7 +6,7 @@ See the firmware of all your **ZHA** devices in one place, and **why** a device 
 never want to update, install new firmware with a progress bar and the time that is left, and get a message on your
 phone when there is new firmware or when an update is done.
 
-Nothing is ever installed by itself.
+Nothing is installed by itself, unless you turn on [automatic updates](#automatic-updates).
 
 > **Unofficial.** This project is not made or endorsed by Home Assistant, the Connectivity Standards Alliance or any
 > maker of Zigbee devices. Zigbee is a trademark of the Connectivity Standards Alliance. The name is used here only to
@@ -47,7 +47,14 @@ type: custom:zigbee-firmware-monitor-card
 ```
 
 Tap a device for the reason, its versions and a button to block it. While an update runs, the card shows how far it is
-and about how long it still takes. Only administrators see the buttons.
+and about how long it still takes. Only administrators see the buttons. The card is up to date within a second or two
+after ZHA reports something new.
+
+**Still an update after updating?** Some makers, such as Philips Hue, update in steps: the newest firmware can only be
+installed on top of the one before it. The card then says "step 1 of 2", and "Next step" once the first one is done.
+
+**Release notes** are linked when they are known: from ZHA or the community list, or else the page of the maker (IKEA
+and Philips Hue). Hue numbers its versions differently there, so the card tells which code to look for on that page.
 
 | Option | Default | |
 | --- | --- | --- |
@@ -67,6 +74,34 @@ and about how long it still takes. Only administrators see the buttons.
   well, you do not have to update it.
 
 The update itself is done by ZHA (`update.install`), with ZHA's own firmware lists and checks.
+
+## Automatic updates
+
+Off by default; turn it on in the options. Every night between the times you choose (02:00 and 06:00 at first), one
+thing at a time:
+
+1. **Other updates you chose:** integrations, apps and other firmware with an update entity that can install. Only when
+   the version is a few days old, so a broken one can be replaced first. Home Assistant itself and its operating system
+   go last, if you chose them.
+2. **A restart of Home Assistant**, only if you allow it, only when one of those updates needs it, and not while a
+   backup is made. Home Assistant checks the configuration first and does not restart when it has an error.
+3. **New Zigbee firmware**, for devices on mains power, and for devices on a battery if you want that too. An update only
+   starts when it is expected to be ready in time; the time the same model took before counts.
+
+Blocked and skipped updates are never installed. What fails is tried once a night, three nights at most. In the morning
+there is one silent message about the whole night. The card shows what is planned and why something is not.
+
+A device on a battery sleeps, so at night it often does not respond. Update those by hand.
+
+| Option | Default | |
+| --- | --- | --- |
+| Install updates by itself | off | |
+| From, Until | 02:00, 06:00 | The window can go past midnight. |
+| Also Zigbee devices on a battery | off | |
+| Also these other updates | none | Think twice about Home Assistant itself: a new version can need changes from you. |
+| Days to wait with other updates | 3 | Counts from when this integration first sees the version. |
+| Restart Home Assistant when an update needs it | off | |
+| Make a backup first, where that is possible | on | |
 
 ## Entities
 
@@ -121,6 +156,7 @@ Events for automations: `zigbee_firmware_monitor_update_available`, `zigbee_firm
 
 ```sh
 python tests/test_models.py          # the plain logic, no Home Assistant needed
+python tests/test_schedule.py        # what is updated by itself, and when
 pip install -r requirements_test.txt
 python -m pytest tests -q            # in a real Home Assistant, with a made-up ZHA
 ```
