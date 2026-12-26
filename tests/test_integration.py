@@ -7,8 +7,10 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from datetime import timedelta
+import sys
+from types import ModuleType, SimpleNamespace
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -19,15 +21,17 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
+    MockModule,
     async_capture_events,
     async_mock_service,
+    mock_integration,
 )
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
 from custom_components.zigbee_firmware_monitor.const import COMMUNITY_URL, DOMAIN
 from custom_components.zigbee_firmware_monitor.diagnostics import async_get_config_entry_diagnostics
 from custom_components.zigbee_firmware_monitor.models import Query
-from custom_components.zigbee_firmware_monitor.zha_details import Details
+from custom_components.zigbee_firmware_monitor.zha_details import Details, read_details
 
 DETAILS = "custom_components.zigbee_firmware_monitor.coordinator.read_details"
 MAKER = 0x1234
@@ -39,6 +43,7 @@ class FakeZha:
 
     def __init__(self, hass: HomeAssistant) -> None:
         self.hass = hass
+        mock_integration(hass, MockModule("zha", async_unload_entry=AsyncMock(return_value=True)))
         self.entry = MockConfigEntry(domain="zha", title="Zigbee")
         self.entry.add_to_hass(hass)
         self.entry.mock_state(hass, ConfigEntryState.LOADED)
@@ -235,6 +240,41 @@ async def test_without_the_details_of_zha(hass: HomeAssistant, zha: FakeZha) -> 
         data = await overview(hass)
         assert data["details_read"] is False
         assert await statuses(hass) == {"lamp": ("update_available", None), "other": ("waiting", None)}
+
+
+async def test_reading_zha(hass: HomeAssistant) -> None:
+    """The shape of ZHA's internals in Home Assistant 2026.12."""
+
+    def proxy(mains: bool, **clusters: Any) -> SimpleNamespace:
+        endpoint = SimpleNamespace(out_clusters=clusters.get("out", {}), in_clusters=clusters.get("into", {}))
+        zigpy_device = SimpleNamespace(endpoints={0: object(), 1: endpoint})
+        return SimpleNamespace(device=SimpleNamespace(is_mains_powered=mains, device=zigpy_device))
+
+    def ota(command: Any) -> dict[int, SimpleNamespace]:
+        return {0x0019: SimpleNamespace(last_query_cmd=command)}
+
+    command = SimpleNamespace(manufacturer_code=MAKER, image_type=1, current_file_version=0x10, hardware_version=None)
+    proxies = {
+        "00:01": proxy(False, out=ota(command)),
+        "00:02": proxy(True, into=ota(command)),
+        "00:03": proxy(True, out=ota(None)),
+        "00:04": proxy(True),
+        "00:05": SimpleNamespace(device=None),
+    }
+    helpers = ModuleType("homeassistant.components.zha.helpers")
+    helpers.get_zha_gateway_proxy = lambda _hass: SimpleNamespace(device_proxies=proxies)
+    package = ModuleType("homeassistant.components.zha")
+    package.helpers = helpers
+    modules = {"homeassistant.components.zha": package, "homeassistant.components.zha.helpers": helpers}
+    with patch.dict(sys.modules, modules):
+        assert read_details(hass) == {
+            "00:01": Details(mains=False, query=Query(MAKER, 1, 0x10, None)),
+            "00:02": Details(mains=True, query=Query(MAKER, 1, 0x10, None)),
+            "00:03": Details(mains=True),
+            "00:04": Details(mains=True),
+        }
+        del helpers.get_zha_gateway_proxy
+        assert read_details(hass) is None
 
 
 async def test_without_the_community_list(
