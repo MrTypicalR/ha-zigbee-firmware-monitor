@@ -1,0 +1,27 @@
+get_overview:
+
+install:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: zha
+          entity:
+            - domain: update
+
+set_blocked:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: zha
+          entity:
+            - domain: update
+    blocked:
+      default: true
+      selector:
+        boolean:
+
+check:

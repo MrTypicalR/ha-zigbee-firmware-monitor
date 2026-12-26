@@ -1,0 +1,20 @@
+{
+  "entity": {
+    "button": {
+      "check": { "default": "mdi:cloud-search-outline" }
+    },
+    "sensor": {
+      "updates_available": { "default": "mdi:package-up", "state": { "0": "mdi:package-check" } },
+      "blocked": { "default": "mdi:shield-lock-outline" },
+      "no_info": { "default": "mdi:help-circle-outline" },
+      "progress": { "default": "mdi:progress-download" },
+      "ready_at": { "default": "mdi:clock-end" }
+    }
+  },
+  "services": {
+    "check": { "service": "mdi:cloud-search-outline" },
+    "get_overview": { "service": "mdi:format-list-checks" },
+    "install": { "service": "mdi:package-up" },
+    "set_blocked": { "service": "mdi:shield-lock-outline" }
+  }
+}

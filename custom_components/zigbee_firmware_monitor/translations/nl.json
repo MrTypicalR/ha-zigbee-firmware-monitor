@@ -1,0 +1,129 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Zigbee Firmware Monitor",
+        "description": "Laat de firmware van je ZHA-apparaten zien, met de reden als er niets bij te werken is. Je hoeft niets in te vullen: hij gebruikt ZHA. Er wordt nooit iets vanzelf geïnstalleerd."
+      }
+    },
+    "abort": {
+      "no_zha": "Voeg eerst Zigbee Home Automation (ZHA) toe. Deze integratie werkt daar bovenop.",
+      "single_instance_allowed": "Zigbee Firmware Monitor is al toegevoegd."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Zigbee Firmware Monitor",
+        "data": {
+          "blocked_devices": "Deze apparaten nooit bijwerken",
+          "protect_safety": "Rook-, gas- en CO-melders nooit bijwerken",
+          "hide_blocked": "Geblokkeerde updates ook in Home Assistant overslaan",
+          "community_list": "De community-firmwarelijst gebruiken voor uitleg"
+        },
+        "data_description": {
+          "blocked_devices": "Geen melding en geen installeerknop. Apparaten waarvan bekend is dat ze door hun update kapotgaan, zijn altijd geblokkeerd.",
+          "protect_safety": "Een update kan veranderen hoe een alarm werkt, en dat merk je pas als het erop aankomt.",
+          "hide_blocked": "Biedt ZHA een geblokkeerd apparaat toch nieuwe firmware aan, dan wordt die versie overgeslagen. “Alles bijwerken” laat het apparaat dan met rust.",
+          "community_list": "Leest één keer per dag de lijst van het Zigbee2MQTT-project op GitHub. Er wordt niets over je apparaten verstuurd en er wordt niets uit geïnstalleerd."
+        },
+        "sections": {
+          "notifications": {
+            "name": "Meldingen op je telefoon",
+            "data": {
+              "notify_devices": "Telefoons",
+              "notify_new": "Nieuwe firmware",
+              "notify_result": "Hoe een update is afgelopen",
+              "notify_path": "Pagina om te openen"
+            },
+            "data_description": {
+              "notify_devices": "Telefoons met de Home Assistant-app. Laat leeg voor geen meldingen.",
+              "notify_path": "Opent als je op de melding tikt, bijvoorbeeld /lovelace/onderhoud."
+            }
+          }
+        }
+      }
+    }
+  },
+  "entity": {
+    "button": {
+      "check": {
+        "name": "Zoeken naar nieuwe firmware"
+      }
+    },
+    "sensor": {
+      "updates_available": {
+        "name": "Updates beschikbaar"
+      },
+      "blocked": {
+        "name": "Geblokkeerd"
+      },
+      "no_info": {
+        "name": "Zonder firmware-informatie"
+      },
+      "progress": {
+        "name": "Voortgang installatie"
+      },
+      "ready_at": {
+        "name": "Verwacht klaar"
+      }
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "Zigbee Firmware Monitor is niet geladen."
+    },
+    "zha_not_ready": {
+      "message": "ZHA is nog niet klaar."
+    },
+    "device_not_found": {
+      "message": "Dit Zigbee-apparaat is niet gevonden."
+    },
+    "blocked": {
+      "message": "{name} is geblokkeerd en wordt nooit bijgewerkt."
+    },
+    "busy": {
+      "message": "{name} wordt al bijgewerkt. Doe één apparaat tegelijk."
+    },
+    "no_update": {
+      "message": "Er is geen nieuwe firmware voor {name}."
+    },
+    "battery_low": {
+      "message": "De batterij van {name} is te leeg voor een update ({battery}%). Vervang die eerst."
+    }
+  },
+  "services": {
+    "get_overview": {
+      "name": "Overzicht ophalen",
+      "description": "Geeft elk Zigbee-apparaat met zijn firmware, status en reden, en de updates die lopen."
+    },
+    "install": {
+      "name": "Firmware installeren",
+      "description": "Installeert de nieuwe firmware op één apparaat, als het niet geblokkeerd is, de batterij goed is en er geen andere update loopt.",
+      "fields": {
+        "device_id": {
+          "name": "Apparaat",
+          "description": "Het Zigbee-apparaat om bij te werken."
+        }
+      }
+    },
+    "set_blocked": {
+      "name": "Blokkeren of vrijgeven",
+      "description": "Een apparaat nooit bijwerken, of dat weer toestaan.",
+      "fields": {
+        "device_id": {
+          "name": "Apparaat",
+          "description": "Het Zigbee-apparaat om te blokkeren of vrij te geven."
+        },
+        "blocked": {
+          "name": "Geblokkeerd",
+          "description": "Aan: dit apparaat nooit bijwerken. Uit: updates weer toestaan."
+        }
+      }
+    },
+    "check": {
+      "name": "Nu controleren",
+      "description": "Vraagt elk apparaat nu naar zijn firmware. Apparaten op batterij antwoorden als ze wakker worden."
+    }
+  }
+}

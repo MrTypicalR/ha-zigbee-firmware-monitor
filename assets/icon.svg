@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <title>Zigbee Firmware Monitor</title>
+  <rect width="128" height="128" rx="28" fill="#1C6DD0"/>
+  <g fill="none" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round">
+    <path d="M48 30 V20 M64 30 V20 M80 30 V20 M48 98 V108 M64 98 V108 M80 98 V108"/>
+    <path d="M30 48 H20 M30 64 H20 M30 80 H20 M98 48 H108 M98 64 H108 M98 80 H108"/>
+  </g>
+  <rect x="30" y="30" width="68" height="68" rx="12" fill="#FFFFFF"/>
+  <path d="M64 82 V50 M50 62 L64 48 L78 62" fill="none" stroke="#1C6DD0" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

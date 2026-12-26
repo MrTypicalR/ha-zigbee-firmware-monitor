@@ -1,0 +1,23 @@
+{
+  "domain": "zigbee_firmware_monitor",
+  "name": "Zigbee Firmware Monitor",
+  "after_dependencies": [
+    "frontend",
+    "mobile_app",
+    "zha"
+  ],
+  "codeowners": [
+    "@MrTypicalR"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "http"
+  ],
+  "documentation": "https://github.com/MrTypicalR/ha-zigbee-firmware-monitor",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/MrTypicalR/ha-zigbee-firmware-monitor/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.1.0"
+}

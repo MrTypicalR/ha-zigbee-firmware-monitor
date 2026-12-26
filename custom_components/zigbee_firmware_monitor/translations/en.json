@@ -1,0 +1,129 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Zigbee Firmware Monitor",
+        "description": "Shows the firmware of your ZHA devices, with the reason when there is nothing to update. There is nothing to fill in: it uses ZHA. Nothing is ever installed by itself."
+      }
+    },
+    "abort": {
+      "no_zha": "Add Zigbee Home Automation (ZHA) first. This integration works on top of it.",
+      "single_instance_allowed": "Zigbee Firmware Monitor is already added."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Zigbee Firmware Monitor",
+        "data": {
+          "blocked_devices": "Never update these devices",
+          "protect_safety": "Never update smoke, gas and CO detectors",
+          "hide_blocked": "Skip blocked updates in Home Assistant too",
+          "community_list": "Use the community firmware list for explanations"
+        },
+        "data_description": {
+          "blocked_devices": "No message and no install button. Devices that are known to break from their update are always blocked.",
+          "protect_safety": "An update can change how an alarm works, and you only notice when it matters.",
+          "hide_blocked": "When ZHA offers a blocked device new firmware anyway, that version is skipped, so \"Update all\" leaves it alone.",
+          "community_list": "Reads the list of the Zigbee2MQTT project from GitHub once a day. Nothing about your devices is sent, and nothing is installed from it."
+        },
+        "sections": {
+          "notifications": {
+            "name": "Messages on your phone",
+            "data": {
+              "notify_devices": "Phones",
+              "notify_new": "New firmware",
+              "notify_result": "How an update ended",
+              "notify_path": "Page to open"
+            },
+            "data_description": {
+              "notify_devices": "Phones with the Home Assistant app. Leave empty for no messages.",
+              "notify_path": "Opens when you tap the message, for example /lovelace/maintenance."
+            }
+          }
+        }
+      }
+    }
+  },
+  "entity": {
+    "button": {
+      "check": {
+        "name": "Check for new firmware"
+      }
+    },
+    "sensor": {
+      "updates_available": {
+        "name": "Updates available"
+      },
+      "blocked": {
+        "name": "Blocked"
+      },
+      "no_info": {
+        "name": "Without firmware information"
+      },
+      "progress": {
+        "name": "Install progress"
+      },
+      "ready_at": {
+        "name": "Expected ready"
+      }
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "Zigbee Firmware Monitor is not loaded."
+    },
+    "zha_not_ready": {
+      "message": "ZHA is not ready yet."
+    },
+    "device_not_found": {
+      "message": "This Zigbee device was not found."
+    },
+    "blocked": {
+      "message": "{name} is blocked and is never updated."
+    },
+    "busy": {
+      "message": "{name} is being updated. Do one device at a time."
+    },
+    "no_update": {
+      "message": "There is no new firmware for {name}."
+    },
+    "battery_low": {
+      "message": "The battery of {name} is too low for an update ({battery}%). Replace it first."
+    }
+  },
+  "services": {
+    "get_overview": {
+      "name": "Get overview",
+      "description": "Returns every Zigbee device with its firmware, status and reason, and the updates that run."
+    },
+    "install": {
+      "name": "Install firmware",
+      "description": "Installs the new firmware on one device, if it is not blocked, its battery is fine and no other update runs.",
+      "fields": {
+        "device_id": {
+          "name": "Device",
+          "description": "The Zigbee device to update."
+        }
+      }
+    },
+    "set_blocked": {
+      "name": "Block or unblock",
+      "description": "Never update a device, or allow it again.",
+      "fields": {
+        "device_id": {
+          "name": "Device",
+          "description": "The Zigbee device to block or unblock."
+        },
+        "blocked": {
+          "name": "Blocked",
+          "description": "On: never update this device. Off: allow updates again."
+        }
+      }
+    },
+    "check": {
+      "name": "Check now",
+      "description": "Asks every device for its firmware now. Devices on a battery answer when they wake up."
+    }
+  }
+}
